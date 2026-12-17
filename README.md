@@ -45,6 +45,30 @@ python -m simulator.generate --employees 10 --days 7 --seed 42 --incidents-per-s
 
 The generator validates the data, reopens the six exported CSVs, checks their integrity, and prints row and incident counts. The detector loads only the five raw CSVs. The evaluation command reads the corresponding evaluation CSV after detection finishes.
 
+### Stage 2 · Preprocessing and feature engineering
+
+From the repository root, run the following command in PowerShell or a POSIX shell with the Python environment active. It exports features without training a model or producing incidents.
+
+```bash
+python -m preprocessing.pipeline --training-dir data/training/raw --testing-dir data/testing/raw --output-dir data/processed
+```
+
+Supply either a dataset root or its raw CSV directory. Use `--windows 7 30` to set lookback windows in calendar days and `--minimum-baseline-samples 5` to set the employee and department sample threshold. The command treats the designated training directory as a trusted normal-only reference corpus. It rejects overlapping event IDs. The original simulation splits use independent seeds on the same calendar dates. For chronological holdouts, point to an earlier normal-only split such as `data/baseline/raw` and use `--require-prior-training`. Rolling history is computed independently within each split in both modes.
+
+| Artifact in each split | Grain and meaning |
+| --- | --- |
+| `normalized_events.csv` | One chronological UTC row per original event with its ID, employee, session and device keys, source filename, logical CSV row number (header is row 1), and source-specific fields as JSON. |
+| `session_features.csv` | One row per session, cut off at its final observed event. Includes login outcomes and office-hours context, device indicators, file activity and permissions, outbound volume and approvals, email attachments, earlier-day history, and deviations from training baselines. |
+| `employee_daily_features.csv` | One row per employee and active local calendar date (UTC+05:30). Events and transfer volume follow their local date. Sessions count on their first observed date. Includes day totals, previous active-day volume mean, median and population standard deviation, transfer frequency, recurring file/destination combinations, new devices, and changes in confidential file access. |
+| `ml_features.csv` | One finite numeric vector per session, in the same order as the session CSV. It contains no IDs, labels, names, raw categorical values or timestamps. |
+| `evidence_index.json` | Maps zero-based ML row offsets to session and source event IDs. Outbound entries record their preceding successful file read, matched network copies, approval and authorization context when supported by the logs. |
+
+File counts and confidential accessed bytes count each successfully accessed file once per aggregation. The network record counts describe source telemetry. Transfer bytes use application-level outbound sends and attachments with matched copies counted once. A copy must share the session, the file and size, and occur within 90 seconds on the same local date. When classification cannot be traced to a preceding successful read, it is unknown. Rolling comparisons use only earlier active dates within the requested calendar window. Same-day recurring transfers contribute observation counts in the daily output, while the distinct-date feature counts matching earlier dates. No test data fit baselines or imputation values.
+
+The shared artifacts in `data/processed/artifacts/` contain employee, department and population statistics for session activity, login times and frequency, file access, outbound traffic and attachments. Each statistic includes the sample count, median, interquartile range, and 95th and 99th percentiles. Session comparisons use an employee profile when the identity matches and enough observations exist, else the department or population reference. If the IQR is zero or no reference exists, the deviation is zero. Missing successful login times are marked in the session data and imputed using the training median when forming the model matrix. Byte features use signed `log1p`. The schema records the sorted feature names and learned imputation medians. Malformed required data and inconsistent references fail validation. Blank optional approval and file references are accepted.
+
+Stage 3 can read the numeric matrix with the fixed schema and resolve supporting events through the matching evidence index. For Python integration, use `preprocessing.pipeline.prepare()` for an in-memory dataset or `run()` to fit and export both splits. The package separates ingestion, shared event relationships, aggregation, baselines and transformations. The existing detector, simulator, API and dashboard keep their established behavior. Generated artifacts stay ignored by Git.
+
 ### How detection works
 
 - **Correlation.** Normalize all four activity logs into timestamped events. Within each employee, device and session, join an outbound network send or attachment to the preceding successful read using file ID and size. A matching email network copy or mail relay within 90 seconds contributes evidence to the attachment. It contributes no second copy of the bytes.
