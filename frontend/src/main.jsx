@@ -3,10 +3,11 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, CircleHelp,
   Database, Fingerprint, FolderLock, GitFork, Globe2, HardDrive, LayoutDashboard,
-  Layers3, Mail, Play, ShieldAlert, Users,
+  Layers3, Link2, Mail, Play, ShieldAlert, UserCheck, Users,
 } from 'lucide-react';
 import LeakCharts from './LeakCharts';
 import Evaluation from './Evaluation';
+import EmailSecurity, { EmailDetailPanel, threatLabels } from './EmailSecurity';
 import { bytes, dayLabel, number } from './format';
 import './styles.css';
 
@@ -23,13 +24,23 @@ const labels = {
   unauthorized_external_email: 'Unapproved external attachment',
   large_confidential_transfer: 'Unusually large transfer',
   repeated_suspicious_transfers: 'Repeated confidential transfers',
+  ...threatLabels,
 };
 const datasetNames = {
   employees: 'Employees', auth_logs: 'Sign-ins', file_logs: 'File activity',
   network_logs: 'Network traffic', email_logs: 'Email activity',
 };
+const impersonationCategories = new Set([
+  'executive_impersonation', 'trusted_domain_impersonation', 'auth_spoofing', 'reply_to_mismatch',
+]);
 const times = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
-const sections = { overview: 'Security overview', investigations: 'Investigations', sources: 'Data Sources', performance: 'Detection Performance' };
+const sections = {
+  overview: 'Security overview',
+  investigations: 'Investigations',
+  'email-security': 'Email Security',
+  sources: 'Data Sources',
+  performance: 'Detection Performance',
+};
 const levels = ['Critical', 'High', 'Medium', 'Low'];
 const currentSection = () => Object.hasOwn(sections, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const timeLabel = (value) => times.format(new Date(value));
@@ -59,38 +70,100 @@ function Metric({ label, value, subtitle, icon: Icon, tone }) {
   </article>;
 }
 
-function IncidentQueue({ incidents, selected, onSelect, initialFilters }) {
-  const [filters, setFilters] = useState({ scenario: '', severity: '', department: '', date: '', search: '', ...initialFilters });
+function IncidentQueue({ incidents, emailItems, selected, onSelect, initialFilters }) {
+  const [filters, setFilters] = useState({
+    category: 'all', scenario: '', severity: '', department: '', date: '', search: '', ...initialFilters,
+  });
   const [sort, setSort] = useState('risk');
+
+  const unified = [
+    ...incidents.map((item) => ({
+      kind: 'leak',
+      uid: 'leak:' + item.id,
+      id: item.id,
+      categoryGroup: 'data_leak',
+      correlated: (item.correlatedEmailCount || 0) > 0,
+      scenario: item.scenario,
+      title: item.title,
+      primaryLabel: `${item.employee.display_name} · ${item.title}`,
+      metaLabel: `${item.employee.department} · ${dayLabel(item.start)} – ${dayLabel(item.end)} · ${bytes(item.bytes)}`,
+      reason: item.reasons[0],
+      severity: item.severity,
+      risk: item.risk,
+      end: item.end,
+      bytes: item.bytes,
+      department: item.employee.department,
+      transferDays: item.transferDays || [],
+      searchText: [item.employee.display_name, item.employee.employee_id, item.employee.department, ...item.destinations].join(' '),
+    })),
+    ...(emailItems || []).map((item) => {
+      const isImp = impersonationCategories.has(item.suspected_threat_category);
+      return {
+        kind: 'email',
+        uid: 'email:' + item.message_id,
+        id: item.message_id,
+        categoryGroup: isImp ? 'impersonation' : 'phishing',
+        correlated: item.has_correlated_leak,
+        scenario: item.suspected_threat_category,
+        title: item.threat_label,
+        primaryLabel: `${item.sender.name || item.sender.email} · ${item.subject}`,
+        metaLabel: `${item.threat_label} · ${dayLabel(item.timestamp)} · ${item.recipient}`,
+        reason: item.short_explanation,
+        severity: item.severity,
+        risk: item.risk_score,
+        end: item.timestamp,
+        bytes: 0,
+        department: '',
+        transferDays: [item.timestamp.slice(0, 10)],
+        searchText: [item.sender.name, item.sender.email, item.recipient, item.subject, item.employee_id, item.short_explanation].join(' '),
+      };
+    }),
+  ];
+
   const departments = [...new Set(incidents.map((item) => item.employee.department))].sort();
-  const matches = (item, query) => (!query.scenario || item.scenario === query.scenario)
-    && (!query.severity || item.severity === query.severity)
-    && (!query.department || item.employee.department === query.department)
-    && (!query.date || item.transferDays.includes(query.date))
-    && [item.employee.display_name, item.employee.employee_id, item.employee.department, ...item.destinations]
-      .join(' ').toLowerCase().includes(query.search.trim().toLowerCase());
-  const ordered = [...incidents].sort((a, b) => sort === 'date' ? b.end.localeCompare(a.end)
+  const matches = (item, query) => {
+    if (query.category === 'data_leak' && item.categoryGroup !== 'data_leak') return false;
+    if (query.category === 'phishing' && item.kind !== 'email') return false;
+    if (query.category === 'impersonation' && item.categoryGroup !== 'impersonation') return false;
+    if (query.category === 'correlated' && !item.correlated) return false;
+    if (query.scenario && item.scenario !== query.scenario) return false;
+    if (query.severity && item.severity !== query.severity) return false;
+    if (query.department && item.department !== query.department) return false;
+    if (query.date && !item.transferDays.includes(query.date)) return false;
+    return item.searchText.toLowerCase().includes(query.search.trim().toLowerCase());
+  };
+
+  const ordered = [...unified].sort((a, b) => sort === 'date' ? b.end.localeCompare(a.end)
     : sort === 'bytes' ? b.bytes - a.bytes : b.risk - a.risk || b.end.localeCompare(a.end));
   const visible = ordered.filter((item) => matches(item, filters));
+
   function changeFilter(name, value) {
     const query = { ...filters, [name]: value };
     setFilters(query);
     const results = ordered.filter((item) => matches(item, query));
-    if (!results.some((item) => item.id === selected)) onSelect(results[0]?.id ?? null);
+    if (!results.some((item) => item.uid === selected)) onSelect(results[0]?.uid ?? null);
   }
+
   return <section className="panel queue-panel" aria-labelledby="queue-title" id="incidents">
-    <div className="panel-heading"><div><h2 id="queue-title">Detected incidents</h2><p>Select an incident to inspect the evidence.</p></div><span className="count-pill" aria-label={visible.length + ' incidents shown'}>{visible.length}</span></div>
+    <div className="panel-heading"><div><h2 id="queue-title">Unified investigations</h2><p>Data leaks, phishing, impersonation, and correlated chains.</p></div><span className="count-pill" aria-label={visible.length + ' incidents shown'}>{visible.length}</span></div>
     <div className="queue-filter">
-      <label>Search investigations<input type="search" value={filters.search} placeholder="Employee, account, department or destination"
+      <label>Search investigations<input type="search" value={filters.search} placeholder="Employee, sender, subject or destination"
         onChange={(event) => changeFilter('search', event.target.value)} /></label>
+      <label>Threat category<select value={filters.category} onChange={(event) => changeFilter('category', event.target.value)}>
+        <option value="all">All categories</option>
+        <option value="data_leak">Data leaks (Checkpoint 1)</option>
+        <option value="phishing">Phishing &amp; Email (Checkpoint 2)</option>
+        <option value="impersonation">Impersonation attempts</option>
+        <option value="correlated">Cross-category correlated</option>
+      </select></label>
       <label>Sort by<select value={sort} onChange={(event) => setSort(event.target.value)}>
         <option value="risk">Highest risk</option><option value="date">Most recent</option><option value="bytes">Most data sent</option>
       </select></label>
-      <label>Type<select value={filters.scenario} onChange={(event) => changeFilter('scenario', event.target.value)}>
-        <option value="">All types</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      <label>Scenario / rule<select value={filters.scenario} onChange={(event) => changeFilter('scenario', event.target.value)}>
+        <option value="">All types</option>{Object.entries(labels).filter(([k]) => k !== 'benign').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
       <label>Severity<select value={filters.severity} onChange={(event) => changeFilter('severity', event.target.value)}>
-        <option value="">All levels</option>{['Critical', 'High', 'Medium', 'Low'].map((level) => <option key={level}>{level}</option>)}
+        <option value="">All levels</option>{levels.map((level) => <option key={level}>{level}</option>)}
       </select></label>
       <label>Department<select value={filters.department} onChange={(event) => changeFilter('department', event.target.value)}>
         <option value="">All departments</option>{departments.map((department) => <option key={department}>{department}</option>)}
@@ -98,14 +171,17 @@ function IncidentQueue({ incidents, selected, onSelect, initialFilters }) {
       <label>Date<input type="date" value={filters.date} onChange={(event) => changeFilter('date', event.target.value)} /></label>
     </div>
     <div className="case-list">
-      {visible.length === 0 && <p className="empty-queue">{incidents.length ? 'No incidents match these filters.' : 'No incidents detected in this dataset.'}</p>}
+      {visible.length === 0 && <p className="empty-queue">{unified.length ? 'No incidents match these filters.' : 'No incidents detected in this dataset.'}</p>}
       {visible.map((item) => {
-        const Icon = scenarioIcons[item.scenario] || ShieldAlert;
-        return <button className="case" key={item.id} aria-pressed={selected === item.id} onClick={() => onSelect(item.id)}>
+        const Icon = item.kind === 'email' ? (item.categoryGroup === 'impersonation' ? UserCheck : Mail) : (scenarioIcons[item.scenario] || ShieldAlert);
+        return <button className="case" key={item.uid} aria-pressed={selected === item.uid} onClick={() => onSelect(item.uid)}>
           <span className="case-icon"><Icon size={17} /></span>
-          <span className="case-copy"><strong>{item.employee.display_name} · {item.title}</strong>
-            <small>{item.employee.department} · {dayLabel(item.start)} – {dayLabel(item.end)} · {bytes(item.bytes)}</small>
-            <small className="case-reason">{item.reasons[0]}</small></span>
+          <span className="case-copy">
+            <strong>{item.primaryLabel}</strong>
+            <small>{item.metaLabel}</small>
+            <small className="case-reason">{item.reason}</small>
+            {item.correlated && <small className="linked-badge">Correlated Phishing + Data Leak</small>}
+          </span>
           <span className={'case-risk ' + item.severity.toLowerCase()}>{item.severity}<strong>{item.risk}</strong></span>
           <ChevronRight className="case-arrow" size={15} />
         </button>;
@@ -121,12 +197,13 @@ function describe(event) {
   return event.destination_host + ' · ' + bytes(event.bytes_sent) + ' sent';
 }
 
-function Workflow({ detail, dataset }) {
-  const [form, setForm] = useState(detail.investigation);
+function Workflow({ detail, dataset, endpointPrefix = '/api/incidents' }) {
+  const id = detail.id || detail.message_id;
+  const [form, setForm] = useState(detail.investigation || { status: 'Open', notes: '', conclusion: '' });
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [failed, setFailed] = useState(false);
-  const route = '/api/incidents/' + detail.id;
+  const route = endpointPrefix + '/' + encodeURIComponent(id);
   const query = '?dataset=' + encodeURIComponent(dataset);
   async function save(event) {
     event.preventDefault();
@@ -157,7 +234,7 @@ function Workflow({ detail, dataset }) {
   </form>;
 }
 
-function IncidentFlow({ detail, dataset, loading, error, onRetry }) {
+function IncidentFlow({ detail, dataset, loading, error, onRetry, onOpenEmail }) {
   const [sessionIndex, setSessionIndex] = useState(0);
   const sessions = detail ? [...new Set(detail.events.map((event) => event.session_id))] : [];
   const activeSession = sessions[sessionIndex] || sessions[0];
@@ -176,6 +253,8 @@ function IncidentFlow({ detail, dataset, loading, error, onRetry }) {
     { label: 'Data sent', value: volume, meta: email ? 'Email attachment' : 'Network transfer', icon: email ? Mail : ArrowUpRight, tone: 'cyan' },
     { label: 'External destination', value: destination, meta: outbound?.approval_ref ? 'Approval recorded' : 'No approval recorded', icon: Globe2, tone: 'amber' },
   ];
+  const correlatedEmails = detail?.correlatedEmails || [];
+
   return <section className="panel flow-panel" id="flow" aria-labelledby="flow-title">
     <div className="panel-heading">
       <div><h2 id="flow-title">{detail ? detail.title : 'Incident evidence'}</h2>
@@ -186,6 +265,31 @@ function IncidentFlow({ detail, dataset, loading, error, onRetry }) {
     {!error && loading && <div className="placeholder" role="status">Loading incident evidence…</div>}
     {!error && !loading && !detail && <div className="placeholder">Select a detected incident to see its timeline.</div>}
     {detail && !loading && !error && <>
+      {correlatedEmails.length > 0 && (
+        <div className="correlation-box">
+          <div className="panel-heading">
+            <div>
+              <h3>Preceding Suspicious Email Detected</h3>
+              <p>{correlatedEmails[0].suspected_causal_relationship.summary}</p>
+            </div>
+            {onOpenEmail && (
+              <button className="run-button" type="button" onClick={() => onOpenEmail(correlatedEmails[0].message_id)}>
+                Inspect Email <ArrowRight size={14} />
+              </button>
+            )}
+          </div>
+          <div className="correlation-stages">
+            {correlatedEmails[0].observed_evidence.map((step, index) => (
+              <div className="correlation-step" key={step.reference_id + index}>
+                <span className="step-badge">{step.stage}</span>
+                <strong>{step.detail}</strong>
+                <small>{dayLabel(step.timestamp)} {timeLabel(step.timestamp)} · {step.source}</small>
+              </div>
+            ))}
+          </div>
+          <p className="correlation-caveat">{correlatedEmails[0].suspected_causal_relationship.caveat}</p>
+        </div>
+      )}
       <div className="case-findings">
         <h3>What was observed</h3>
         <p>The account for <strong>{detail.employee.display_name}</strong> ({detail.employee.employee_id}, {detail.employee.department})
@@ -230,15 +334,18 @@ function IncidentFlow({ detail, dataset, loading, error, onRetry }) {
         <summary>View technical evidence <span>{detail.events.length} original records</span></summary>
         <pre className="raw-evidence">{JSON.stringify(detail.events, null, 2)}</pre>
       </details>
-      <Workflow key={detail.id} detail={detail} dataset={dataset} />
+      <Workflow key={detail.id} detail={detail} dataset={dataset} endpointPrefix="/api/incidents" />
     </>}
   </section>;
 }
 
 function App() {
   const [overview, setOverview] = useState(null);
+  const [emailOverview, setEmailOverview] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [emailJumpId, setEmailJumpId] = useState(null);
   const [detail, setDetail] = useState(null);
+  const [emailDetail, setEmailDetail] = useState(null);
   const [error, setError] = useState('');
   const [detailError, setDetailError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -269,11 +376,16 @@ function App() {
     if (!dataset) return;
     const abort = new AbortController();
     setOverview(null);
+    setEmailOverview(null);
     setSelected(null);
     setError('');
-    fetchData('/api/overview?dataset=' + encodeURIComponent(dataset), abort.signal).then((data) => {
-      setOverview(data);
-      setSelected(data.incidents[0]?.id || null);
+    Promise.all([
+      fetchData('/api/overview?dataset=' + encodeURIComponent(dataset), abort.signal),
+      fetchData('/api/emails/overview?dataset=' + encodeURIComponent(dataset), abort.signal).catch(() => ({ available: false })),
+    ]).then(([ov, eov]) => {
+      setOverview(ov);
+      setEmailOverview(eov);
+      setSelected(ov.incidents[0]?.id ? 'leak:' + ov.incidents[0].id : (eov?.emails?.[0]?.message_id ? 'email:' + eov.emails[0].message_id : null));
     }).catch((failure) => { if (!abort.signal.aborted) setError(failure.message); });
     return () => abort.abort();
   }, [dataset, attempt]);
@@ -284,10 +396,13 @@ function App() {
     setLoading(true);
     setDetailError('');
     setDetail(null);
-    fetchData('/api/incidents/' + selected + '?dataset=' + encodeURIComponent(overview.dataset), abort.signal)
-      .then(setDetail).catch((failure) => {
-      if (!abort.signal.aborted) setDetailError(failure.message);
-    }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
+    setEmailDetail(null);
+    const [kind, id] = selected.includes(':') ? selected.split(':', 2) : ['leak', selected];
+    const route = kind === 'email' ? '/api/emails/' : '/api/incidents/';
+    fetchData(route + encodeURIComponent(id) + '?dataset=' + encodeURIComponent(overview.dataset), abort.signal)
+      .then((data) => { if (kind === 'email') setEmailDetail(data); else setDetail(data); })
+      .catch((failure) => { if (!abort.signal.aborted) setDetailError(failure.message); })
+      .finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
   }, [selected, detailAttempt, overview, section]);
 
@@ -295,10 +410,13 @@ function App() {
     setRunning(true);
     setError('');
     try {
-      const result = await fetchData('/api/detect?dataset=' + encodeURIComponent(dataset), undefined, 'POST');
+      const [result, eov] = await Promise.all([
+        fetchData('/api/detect?dataset=' + encodeURIComponent(dataset), undefined, 'POST'),
+        fetchData('/api/emails/detect?dataset=' + encodeURIComponent(dataset), undefined, 'POST').catch(() => ({ available: false })),
+      ]);
       setOverview(result);
-      setSelected((current) => result.incidents.some((incident) => incident.id === current)
-        ? current : result.incidents[0]?.id ?? null);
+      setEmailOverview(eov);
+      setSelected((current) => current || (result.incidents[0]?.id ? 'leak:' + result.incidents[0].id : null));
     } catch (failure) {
       setError(failure.message);
     } finally {
@@ -309,19 +427,33 @@ function App() {
   function openInvestigations(filter) {
     const match = overview.incidents.find((item) => filter.date
       ? item.transferDays.includes(filter.date) : item.destinations.includes(filter.search));
-    setSelected(match?.id ?? null);
+    setSelected(match?.id ? 'leak:' + match.id : null);
     setDrilldown(filter);
     location.hash = 'investigations';
   }
 
+  function openLeakById(leakId) {
+    setSelected('leak:' + leakId);
+    setDrilldown(null);
+    location.hash = 'investigations';
+  }
+
+  function openEmailById(messageId) {
+    setEmailJumpId(messageId);
+    location.hash = 'email-security';
+  }
+
   const severity = Object.fromEntries(levels.map((level) => [level, overview?.incidents.filter((item) => item.severity === level).length ?? 0]));
   const priority = severity.Critical + severity.High;
+  const selectedKind = selected?.startsWith('email:') ? 'email' : 'leak';
+
   return <div className="shell">
     <aside className="sidebar">
       <Brand />
       <nav aria-label="Workspace">
         <a href="#overview" aria-current={section === 'overview' ? 'location' : undefined} onClick={() => setSection('overview')}><LayoutDashboard size={17} /> Overview</a>
         <a href="#investigations" aria-current={section === 'investigations' ? 'location' : undefined}><GitFork size={17} /> Investigations</a>
+        <a href="#email-security" aria-current={section === 'email-security' ? 'location' : undefined}><Mail size={17} /> Email Security</a>
         <a href="#sources" aria-current={section === 'sources' ? 'location' : undefined}><Database size={17} /> Data Sources</a>
         <a href="#performance" aria-current={section === 'performance' ? 'location' : undefined}><Activity size={17} /> Detection Performance</a>
       </nav>
@@ -329,7 +461,7 @@ function App() {
     </aside>
     <main>
       <div className="content">
-        <header className="page-heading"><div><h1>{sections[section]}</h1><p>Simulated corporate activity</p></div>
+        <header className="page-heading"><div><h1>{sections[section]}</h1><p>Simulated corporate activity and email security</p></div>
           <div className="workspace-actions">
             <label>Dataset<select value={dataset} disabled={running || !datasets.length} onChange={(event) => setDataset(event.target.value)}>
               {datasets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -338,7 +470,7 @@ function App() {
           </div>
         </header>
         {error && <div className="panel placeholder" role="alert">{error} {dataset && <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}</div>}
-        {running && <p className="run-status" role="status">Analyzing raw activity and rebuilding incident evidence…</p>}
+        {running && <p className="run-status" role="status">Analyzing raw activity, emails, and cross-checkpoint evidence…</p>}
         {!overview ? (!error && <div className="panel placeholder" role="status">Analyzing the selected dataset…</div>)
           : section === 'overview' ? <>
             <div className="dataset-period"><CalendarDays size={15} />{dayLabel(overview.dateStart)} – {dayLabel(overview.dateEnd)}</div>
@@ -356,19 +488,51 @@ function App() {
                 : 'FTO found no potential leaks in the selected activity.'}</p>
               <div className="severity-list">{levels.map((level) => <span key={level} className={level.toLowerCase()}>{level} <strong>{severity[level]}</strong></span>)}</div>
             </section>
+            {emailOverview?.available && (
+              <section className="panel security-summary">
+                <div className="panel-heading">
+                  <div><h2>Email Security Overview (Checkpoint 2)</h2><p>{emailOverview.summary}</p></div>
+                  <a className="run-button" href="#email-security">Open Email Security <ArrowRight size={14} /></a>
+                </div>
+                <div className="severity-list">
+                  <span className="low">Emails analyzed <strong>{number.format(emailOverview.counts.totalEmails)}</strong></span>
+                  <span className="high">Suspicious <strong>{number.format(emailOverview.counts.suspiciousEmails)}</strong></span>
+                  <span className="medium">Impersonations <strong>{number.format(emailOverview.counts.impersonationAttempts)}</strong></span>
+                  <span className="critical"><Link2 size={12} /> Correlated w/ Leaks <strong>{number.format(emailOverview.counts.correlatedWithLeaks)}</strong></span>
+                </div>
+              </section>
+            )}
             <LeakCharts overview={overview} onOpen={openInvestigations} />
           </> : section === 'investigations' ? <div className="investigations-layout">
             <IncidentQueue key={overview.dataset + JSON.stringify(drilldown)} incidents={overview.incidents}
+              emailItems={emailOverview?.available ? emailOverview.emails : []}
               selected={selected} onSelect={setSelected} initialFilters={drilldown} />
-            <IncidentFlow key={selected} detail={detail?.id === selected ? detail : null} dataset={overview.dataset} loading={Boolean(selected && loading)} error={selected ? detailError : ''}
-              onRetry={() => setDetailAttempt(detailAttempt + 1)} />
-          </div> : section === 'sources' ?
+            {selectedKind === 'email'
+              ? <EmailDetailPanel detail={emailDetail} dataset={overview.dataset} loading={loading} error={detailError}
+                  onRetry={() => setDetailAttempt(detailAttempt + 1)} onOpenLeak={openLeakById} WorkflowComponent={Workflow} />
+              : <IncidentFlow key={selected} detail={detail && ('leak:' + detail.id === selected) ? detail : null}
+                  dataset={overview.dataset} loading={Boolean(selected && loading)} error={selected ? detailError : ''}
+                  onRetry={() => setDetailAttempt(detailAttempt + 1)} onOpenEmail={openEmailById} />}
+          </div> : section === 'email-security' ? (
+            <EmailSecurity
+              dataset={overview.dataset}
+              overview={emailOverview}
+              fetchData={fetchData}
+              onOpenLeak={openLeakById}
+              WorkflowComponent={Workflow}
+              preselectId={emailJumpId}
+            />
+          ) : section === 'sources' ?
             <section className="panel dataset" id="dataset">
               <div className="panel-heading"><div><h2>Dataset</h2><p>CSV records in the selected synthetic dataset</p></div><Database size={18} /></div>
               <div className="dataset-counts">
                 {Object.entries(datasetNames).map(([name, label]) => <div key={name}><span>{label}<small>{name}.csv</small></span><strong>{number.format(overview.counts[name])}</strong></div>)}
+                {emailOverview?.available && <>
+                  <div><span>Email messages<small>email_messages.csv</small></span><strong>{number.format(emailOverview.counts.totalEmails)}</strong></div>
+                  <div><span>Email interactions<small>email_interactions.csv</small></span><strong>{number.format(emailOverview.counts.interactions)}</strong></div>
+                </>}
               </div>
-              <div className="dataset-note"><CircleHelp size={15} /> Detection uses the five raw CSVs. Dates and times are shown in UTC+05:30.</div>
+              <div className="dataset-note"><CircleHelp size={15} /> Detection uses only raw CSVs without reading evaluation labels. Dates and times are shown in UTC+05:30.</div>
             </section>
           : <Evaluation key={overview.dataset} run={overview} fetchData={fetchData} />}
       </div>

@@ -1,0 +1,13 @@
+email_incident_id,message_id,scenario_type,is_phishing,employee_id,linked_leak_incident_id,linked_session_id,template_family
+603a1cf9-207c-49ab-a1a7-ebef9e4de52f,f66504b4-7ebb-4c12-8448-9fc51007cdb5,credential_phishing,true,EMP-0005,e67c7218-bc5b-4527-9168-81611a10ea84,071af3f4-8155-45e9-84e5-9392dc143a24,eval:credential_phishing
+4b5a3e50-0e5a-47e5-8370-8afb1ebd284a,035bafe5-e0bf-4fba-a1c1-f5ea454fae7f,trusted_domain_impersonation,true,EMP-0004,adcbfeb6-0ebd-4b21-9b7a-879d8fe43564,9de04a1d-76ca-451f-9c4a-328c3cb1166a,eval:trusted_domain_impersonation
+1a2ee0dc-a748-45d1-80bf-95eb83f2d3b1,e5af848a-1bce-4796-84fb-17d7bfcc6c1f,executive_impersonation,true,EMP-0010,,,eval:executive_impersonation
+8fb382df-a9c7-48db-ab44-1e6ca5ecbdd8,22038cd8-02c9-446a-af33-7655293b1c28,credential_phishing,true,EMP-0007,,,eval:credential_phishing
+827cba28-4c91-4fd7-8092-4d0631b4014f,de410053-45ca-42d6-8f53-3ac76314bc02,executive_impersonation,true,EMP-0001,,,eval:executive_impersonation
+6ac23133-fea4-493b-8268-95bd3d8ce2da,24bb8b0d-c64b-47c9-a4c0-0b385caccbf9,trusted_domain_impersonation,true,EMP-0008,,,eval:trusted_domain_impersonation
+66d5d2ec-ffd9-4204-8565-f439c54d113f,cfe080ae-8c2a-414f-a794-a133d0766c68,suspicious_attachment,true,EMP-0004,,,eval:suspicious_attachment
+e19503c1-6b8e-42c7-984e-9a9986b6cf2d,9a15ff3f-d564-4897-88a2-fb30c2fb5853,suspicious_attachment,true,EMP-0006,,,eval:suspicious_attachment
+1c6807bc-c689-4b4d-a1d6-bc3cc59d20dd,067bda9d-8cd6-45ed-a3bc-2164e7972261,reply_to_mismatch,true,EMP-0002,,,eval:reply_to_mismatch
+66be7d33-df03-47a9-bc27-852f70a20ecc,9e50b80b-f4ea-45ac-a7a5-122e04648e86,reply_to_mismatch,true,EMP-0007,,,eval:reply_to_mismatch
+8c41383b-3ded-4b2f-bfd2-824d2c8cddd7,53a9e5d0-b8d3-4279-b6a3-1e695da63c1d,auth_spoofing,true,EMP-0003,,,eval:auth_spoofing
+3cf190ad-8b9d-43ea-af9c-9c12fc587159,b04b9fd8-edb8-44fc-b0af-ffc55be525d8,auth_spoofing,true,EMP-0001,,,eval:auth_spoofing

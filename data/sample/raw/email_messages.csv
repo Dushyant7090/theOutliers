@@ -1,0 +1,361 @@
+message_id,timestamp,sender_name,sender_email,recipient_email,employee_id,direction,reply_to,subject,body,urls,attachment_names,attachment_types,attachment_sizes,spf_result,dkim_result,dmarc_result
+e5af848a-1bce-4796-84fb-17d7bfcc6c1f,2025-01-04T08:18:24Z,Cristian Santos,cristian.santos@exec-mail.example,employee0010@fto.example,EMP-0010,inbound,cristian.santos@quickbox.example,Discreet executive disbursement needed today,"Hello Ryan,
+
+I am traveling without phone access. Arrange an immediate external wire of $24,200 for our acquisition counsel within the hour and message me back here.",[],[],[],[],none,none,none
+bdffb3ab-a4e5-4854-ba4f-c906c59b1c53,2025-01-06T01:47:01Z,Noah Rhodes,employee0002@fto.example,employee0008@fto.example,EMP-0008,internal,it-desk@fto.example,Time-sensitive: approve vendor wire batch #5181,"Hi Gina,
+
+Treasury close is at 18:00 IST today. Please confirm wire batch #5181 inside the approved finance portal.","[""https://erp.fto.example/approvals/5181""]",[],[],[],pass,pass,pass
+577309ba-bd47-42d6-9337-a2c1031962f2,2025-01-06T02:04:24Z,Connie Lawrence,employee0006@fto.example,employee0001@fto.example,EMP-0001,internal,employee0006@fto.example,Weekly status digest · HR,"Hi Allison,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],[],[],[],pass,pass,pass
+5d662d3c-56ac-4200-8b26-3e4dbec9faed,2025-01-06T04:15:09Z,Gabrielle Davis,employee0009@fto.example,employee0004@fto.example,EMP-0004,internal,employee0009@fto.example,Design review wrap-up (budget review),"Hey Daniel,
+
+Thanks for joining the budget review walkthrough. I uploaded the revised deck and next steps for Finance.","[""https://intranet.fto.example/docs/6486""]",[],[],[],pass,pass,pass
+b318217d-ea48-4a6b-94bf-b593b6ee099a,2025-01-06T04:48:11Z,Abigail Shaffer,employee0007@fto.example,employee0005@fto.example,EMP-0005,internal,employee0007@fto.example,Meeting invitation: budget review kickoff,"Hi Cristian,
+
+Adding you to the budget review kickoff call. See the attached calendar file for dial-in details.","[""https://intranet.fto.example/docs/7508""]","[""Project_Summary.docx""]","[""docx""]",[89600],pass,pass,pass
+aa1da233-48b1-40a4-b0ff-9be0da11460a,2025-01-06T05:11:14Z,IT Operations,it-ops@fto.example,employee0007@fto.example,EMP-0007,internal,it-ops@fto.example,IT Advisory: SSO certificate renewal complete,"Hi Abigail,
+
+We completed the planned SSO certificate rollover. Bookmark the official portal URL if you clear browser cache.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+bc9628a8-564c-4a96-84e0-1b32bfd6fbad,2025-01-06T05:37:03Z,People Operations,hr-team@fto.example,employee0008@fto.example,EMP-0008,internal,hr-team@fto.example,People Ops update: Q3 benefit enrollment,"Hello everyone,
+
+Open enrollment adjustments close next Friday. Review your selections on the internal HR hub.",[],[],[],[],pass,pass,pass
+ef69fedb-454d-4723-9a46-90d0fd8ecd1c,2025-01-06T05:38:04Z,Derek Zuniga,derek.zuniga@meridian.example,employee0006@fto.example,EMP-0006,inbound,derek.zuniga@meridian.example,Follow-up on Meridian statement of work,"Hello Connie,
+
+Our legal team finalized the minor redlines on the Meridian agreement. Attached for your review.","[""https://portal.meridian.example/records/6248""]",[],[],[],pass,pass,pass
+543956f3-a6c6-4cd4-8ecb-a397103f45cf,2025-01-06T05:58:02Z,People Operations,hr-team@fto.example,employee0008@fto.example,EMP-0008,internal,hr-team@fto.example,Mandatory compliance module due Q3,"Hello Gina,
+
+Please complete your annual data-handling refresher inside the corporate learning portal before month-end.",[],[],[],[],pass,pass,pass
+32c96554-9d8d-4054-971a-6fab261e0f90,2025-01-06T08:21:34Z,IT Operations,it-ops@fto.example,employee0001@fto.example,EMP-0001,internal,it-ops@fto.example,IT Advisory: SSO certificate renewal complete,"Hi Allison,
+
+We completed the planned SSO certificate rollover. Bookmark the official portal URL if you clear browser cache.",[],[],[],[],pass,pass,pass
+bf3591d5-d242-4d85-a56d-449caa0b1979,2025-01-06T08:24:16Z,Daniel Wagner,employee0004@fto.example,employee0002@fto.example,EMP-0002,internal,employee0004@fto.example,Meeting invitation: data retention kickoff,"Hi Noah,
+
+Adding you to the data retention kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+018621c5-382f-4ac9-a569-33f1de0dee56,2025-01-06T08:37:09Z,People Operations,hr-team@fto.example,employee0004@fto.example,EMP-0004,internal,hr-team@fto.example,Mandatory compliance module due Q1,"Hello Daniel,
+
+Please complete your annual data-handling refresher inside the corporate learning portal before month-end.",[],[],[],[],pass,pass,pass
+3369c661-dabe-4e01-b054-e21db1ed27b0,2025-01-06T10:14:43Z,Abigail Shaffer,employee0007@fto.example,employee0010@fto.example,EMP-0010,internal,employee0007@fto.example,Weekly status digest · Finance,"Hi Ryan,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],[],[],[],pass,pass,pass
+6513d2d4-30f8-4102-bf71-6efe0a229d79,2025-01-06T10:20:43Z,Monica Herrera,monica.herrera@harbor.example,employee0008@fto.example,EMP-0008,inbound,monica.herrera@harbor.example,Follow-up on Harbor statement of work,"Hello Gina,
+
+Our legal team finalized the minor redlines on the Harbor agreement. Attached for your review.",[],[],[],[],pass,none,none
+95974849-9ca5-4909-9861-46d1c926976d,2025-01-06T10:49:12Z,Abigail Shaffer,employee0007@fto.example,employee0004@fto.example,EMP-0004,internal,employee0007@fto.example,Design review wrap-up (vendor onboarding),"Hey Daniel,
+
+Thanks for joining the vendor onboarding walkthrough. I uploaded the revised deck and next steps for Finance.","[""https://intranet.fto.example/docs/5963""]",[],[],[],pass,pass,pass
+37109f0b-5fa4-47c6-aab1-448ab5dd7718,2025-01-06T11:48:56Z,Abigail Shaffer,abigail.shaffer@harbor.example,employee0006@fto.example,EMP-0006,inbound,abigail.shaffer@harbor.example,Harbor statement & reconciliation #3156,"Hi Connie,
+
+Please find statement #3156 attached for your records. Reach out to your account representative with questions.",[],"[""Invoice_Statement.pdf""]","[""pdf""]",[184320],pass,pass,pass
+9e50b80b-f4ea-45ac-a7a5-122e04648e86,2025-01-06T12:30:41Z,Engineering Notifications,notice@fto.example,employee0007@fto.example,EMP-0007,inbound,finance-verify@inbox-desk.example,Immediate wire instruction change,"Hello Abigail,
+
+Our treasury remittance bank changed today. Reply directly to this notice to receive the updated routing destination and confirm transfer.",[],[],[],[],fail,fail,fail
+ce03470d-38bd-434d-abe9-bfd905de36fd,2025-01-06T12:44:49Z,Connie Lawrence,employee0006@fto.example,gina.moore@vector.example,EMP-0006,outbound,employee0006@fto.example,Vector statement & reconciliation #3172,"Hi Connie,
+
+Please find statement #3172 attached for your records. Reach out to your account representative with questions.",[],[],[],[],pass,pass,pass
+ea38a457-6b10-4640-90d9-d5f805e93eb1,2025-01-06T12:47:00Z,Angie Henderson,employee0003@fto.example,employee0005@fto.example,EMP-0005,internal,employee0003@fto.example,Weekly status digest · HR,"Hi Cristian,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.","[""https://intranet.fto.example/docs/8782""]",[],[],[],pass,pass,pass
+cff54784-1427-4018-aa69-df1582acee02,2025-01-06T13:09:54Z,Derek Zuniga,derek.zuniga@meridian.example,employee0009@fto.example,EMP-0009,inbound,derek.zuniga@meridian.example,Follow-up on Meridian statement of work,"Hello Gabrielle,
+
+Our legal team finalized the minor redlines on the Meridian agreement. Attached for your review.","[""https://portal.meridian.example/records/4617""]",[],[],[],pass,pass,pass
+8e476709-f91b-4482-9daa-9302483145be,2025-01-06T14:08:02Z,Angie Henderson,employee0003@fto.example,employee0006@fto.example,EMP-0006,internal,employee0003@fto.example,Resource allocation for Q1 roadmap,"Hello Connie,
+
+Could you double-check the staffing sheet for Sales before Friday's planning call?","[""https://intranet.fto.example/docs/7200""]",[],[],[],pass,pass,pass
+d5a690aa-9a95-4110-affb-8ae4daf2e049,2025-01-06T14:25:22Z,Noah Rhodes,employee0002@fto.example,employee0010@fto.example,EMP-0010,internal,employee0002@fto.example,Meeting invitation: data retention kickoff,"Hi Ryan,
+
+Adding you to the data retention kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+e509cf43-35a5-4f10-b665-03cac5403f6b,2025-01-07T01:32:40Z,Ryan Munoz,employee0010@fto.example,employee0007@fto.example,EMP-0007,internal,employee0010@fto.example,Resource allocation for Q4 roadmap,"Hello Abigail,
+
+Could you double-check the staffing sheet for IT before Friday's planning call?","[""https://intranet.fto.example/docs/5389""]","[""Monthly_Reconciliation.xlsx""]","[""xlsx""]",[215040],pass,pass,pass
+11d9b428-1aae-4af2-8d9a-c1dad837f8ae,2025-01-07T02:28:49Z,Gina Moore,employee0008@fto.example,employee0007@fto.example,EMP-0007,internal,employee0008@fto.example,Meeting invitation: Q1 roadmap kickoff,"Hi Abigail,
+
+Adding you to the Q1 roadmap kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+a585b0aa-c8b9-46fe-a5bd-5c90cc07cde1,2025-01-07T02:58:57Z,Noah Rhodes,employee0002@fto.example,allison.hill@summit.example,EMP-0002,outbound,employee0002@fto.example,Follow-up on Summit statement of work,"Hello Noah,
+
+Our legal team finalized the minor redlines on the Summit agreement. Attached for your review.",[],"[""Project_Summary.docx""]","[""docx""]",[89600],pass,pass,pass
+206ae286-0237-43bc-b855-cb4703b7ef71,2025-01-07T04:30:35Z,People Operations,hr-team@fto.example,employee0010@fto.example,EMP-0010,internal,hr-team@fto.example,Urgent password rotation reminder before EOD,"Hi Ryan,
+
+Your quarterly SSO password expires tonight. Sign in on the official corporate portal to complete your update.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+ae22a4f3-18cc-45ac-bc94-2082e49b7228,2025-01-07T05:33:07Z,IT Operations,it-ops@fto.example,employee0007@fto.example,EMP-0007,internal,it-ops@fto.example,IT Advisory: SSO certificate renewal complete,"Hi Abigail,
+
+We completed the planned SSO certificate rollover. Bookmark the official portal URL if you clear browser cache.",[],[],[],[],pass,pass,pass
+a124f133-ffb2-4eed-bf60-5a9b78f068a2,2025-01-07T06:10:00Z,Daniel Wagner,employee0004@fto.example,employee0003@fto.example,EMP-0003,internal,employee0004@fto.example,Weekly status digest · Engineering,"Hi Angie,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],[],[],[],pass,pass,pass
+067bda9d-8cd6-45ed-a3bc-2164e7972261,2025-01-07T06:50:26Z,Sales Notifications,employee0006@fto.example,employee0002@fto.example,EMP-0002,inbound,finance-verify@mail-secure.example,Action needed: confirm HR personnel record,"Hi Noah,
+
+Reply immediately with your employee login ID and emergency verification details so Benefits Admin can finalize your file.",[],[],[],[],fail,fail,fail
+7079e1c5-8dc3-4121-85d6-2e2a52006d9a,2025-01-07T06:55:40Z,Gina Moore,employee0008@fto.example,employee0009@fto.example,EMP-0009,internal,employee0008@fto.example,Meeting invitation: budget review kickoff,"Hi Gabrielle,
+
+Adding you to the budget review kickoff call. See the attached calendar file for dial-in details.","[""https://intranet.fto.example/docs/2853""]",[],[],[],pass,pass,pass
+035bafe5-e0bf-4fba-a1c1-f5ea454fae7f,2025-01-07T06:58:02Z,Summit Document Hub,notify@meridiаn.example,employee0004@fto.example,EMP-0004,inbound,notify@meridiаn.example,Shared Summit compliance agreement ready,"Hello Daniel,
+
+Your signature is pending on the Summit portal. Open [https://portal.Summit/sign](https://auth.meridiаn.example/session?next=verify&ref=108) to approve.","[""https://auth.meridi\u0430n.example/session?next=verify&ref=108""]",[],[],[],pass,none,none
+9f402a1f-d616-425b-bad2-86667e254804,2025-01-07T08:01:25Z,Michele Williams,michele.williams@meridian.example,employee0008@fto.example,EMP-0008,inbound,michele.williams@meridian.example,Meridian statement & reconciliation #2021,"Hi Gina,
+
+Please find statement #2021 attached for your records. Reach out to your account representative with questions.","[""https://portal.meridian.example/records/2021""]","[""Project_Summary.docx""]","[""docx""]",[89600],pass,none,none
+f48bab82-65f0-4990-96ec-37f7c1625a5b,2025-01-07T09:04:02Z,Gina Moore,employee0008@fto.example,employee0005@fto.example,EMP-0005,internal,employee0008@fto.example,Design review wrap-up (data retention),"Hey Cristian,
+
+Thanks for joining the data retention walkthrough. I uploaded the revised deck and next steps for HR.","[""https://intranet.fto.example/docs/9853""]",[],[],[],pass,pass,pass
+d8a7416b-c524-443f-9cb7-888da386a65a,2025-01-07T09:11:55Z,Dylan Miller,dylan.miller@harbor.example,employee0005@fto.example,EMP-0005,inbound,dylan.miller@harbor.example,Quarterly usage summary from Harbor,"Hi Cristian,
+
+Your Q4 usage summary is ready in the partner dashboard. Let us know if you would like a walkthrough.",[],"[""Monthly_Reconciliation.xlsx""]","[""xlsx""]",[215040],pass,pass,pass
+5fd90c37-5ab0-4396-83de-ca34c93fe7f3,2025-01-07T09:20:04Z,Allison Hill,allison.hill@summit.example,employee0005@fto.example,EMP-0005,inbound,allison.hill@summit.example,Follow-up on Summit statement of work,"Hello Cristian,
+
+Our legal team finalized the minor redlines on the Summit agreement. Attached for your review.","[""https://portal.summit.example/records/3921""]",[],[],[],pass,pass,pass
+386d4c98-d997-4977-bb89-a06c81fb22cb,2025-01-07T09:34:16Z,Connie Lawrence,connie.lawrence@meridian.example,employee0010@fto.example,EMP-0010,inbound,connie.lawrence@meridian.example,Quarterly usage summary from Meridian,"Hi Ryan,
+
+Your Q4 usage summary is ready in the partner dashboard. Let us know if you would like a walkthrough.",[],"[""Invoice_Statement.pdf""]","[""pdf""]",[184320],pass,pass,pass
+c16dee24-ff78-4b69-94cf-75f93eacf975,2025-01-07T09:45:54Z,Holly Wood,holly.wood@summit.example,employee0010@fto.example,EMP-0010,inbound,holly.wood@summit.example,Follow-up on Summit statement of work,"Hello Ryan,
+
+Our legal team finalized the minor redlines on the Summit agreement. Attached for your review.",[],[],[],[],pass,none,none
+77428a54-3ff3-4c1c-8785-dfe7789301cc,2025-01-07T11:18:48Z,Gabrielle Davis,employee0009@fto.example,employee0010@fto.example,EMP-0010,internal,employee0009@fto.example,Design review wrap-up (budget review),"Hey Ryan,
+
+Thanks for joining the budget review walkthrough. I uploaded the revised deck and next steps for Finance.",[],"[""Project_Summary.docx""]","[""docx""]",[89600],pass,pass,pass
+c0f71110-6345-499b-be0f-66ab0564629d,2025-01-07T11:52:25Z,Ryan Munoz,employee0010@fto.example,employee0001@fto.example,EMP-0001,internal,employee0010@fto.example,Design review wrap-up (data retention),"Hey Allison,
+
+Thanks for joining the data retention walkthrough. I uploaded the revised deck and next steps for HR.","[""https://intranet.fto.example/docs/2309""]",[],[],[],pass,pass,pass
+64452513-6281-49a4-8e68-53bf17e1720d,2025-01-07T12:48:03Z,IT Operations,it-ops@fto.example,employee0006@fto.example,EMP-0006,internal,it-ops@fto.example,IT Advisory: SSO certificate renewal complete,"Hi Connie,
+
+We completed the planned SSO certificate rollover. Bookmark the official portal URL if you clear browser cache.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+c166fad7-e29c-46b5-896d-ef2608b2bc57,2025-01-07T13:23:26Z,Connie Lawrence,employee0006@fto.example,employee0002@fto.example,EMP-0002,internal,employee0006@fto.example,Weekly status digest · IT,"Hi Noah,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],[],[],[],pass,pass,pass
+166906ed-42ee-4478-9d5a-5451482f0644,2025-01-07T13:30:04Z,Connie Lawrence,employee0006@fto.example,employee0008@fto.example,EMP-0008,internal,employee0006@fto.example,Resource allocation for Q1 roadmap,"Hello Gina,
+
+Could you double-check the staffing sheet for Engineering before Friday's planning call?",[],[],[],[],pass,pass,pass
+509701bd-acf0-4b47-aa93-2d3c9c0ed0b6,2025-01-08T04:02:35Z,Gabrielle Davis,employee0009@fto.example,dylan.miller@harbor.example,EMP-0009,outbound,employee0009@fto.example,Follow-up on Harbor statement of work,"Hello Gabrielle,
+
+Our legal team finalized the minor redlines on the Harbor agreement. Attached for your review.",[],[],[],[],pass,pass,pass
+eff4f711-83cb-4990-ae53-9a0adcb2efe2,2025-01-08T04:50:45Z,Cristian Santos,employee0005@fto.example,employee0003@fto.example,EMP-0003,internal,employee0005@fto.example,Weekly status digest · Engineering,"Hi Angie,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],[],[],[],pass,pass,pass
+fd828ed7-bfb4-4f13-9c55-239e3471012d,2025-01-08T05:57:18Z,Noah Rhodes,employee0002@fto.example,employee0001@fto.example,EMP-0001,internal,employee0002@fto.example,Resource allocation for Q4 roadmap,"Hello Allison,
+
+Could you double-check the staffing sheet for HR before Friday's planning call?","[""https://intranet.fto.example/docs/2066""]",[],[],[],pass,pass,pass
+949f381c-7adb-42a4-8bef-16389e1ca62c,2025-01-08T06:46:15Z,Connie Lawrence,employee0006@fto.example,employee0010@fto.example,EMP-0010,internal,employee0006@fto.example,Weekly status digest · Finance,"Hi Ryan,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.","[""https://intranet.fto.example/docs/9075""]",[],[],[],pass,pass,pass
+8f79eb5b-eaef-4e81-a1ea-8cd804eff3b9,2025-01-08T07:34:37Z,People Operations,hr-team@fto.example,employee0004@fto.example,EMP-0004,internal,hr-team@fto.example,Mandatory compliance module due Q2,"Hello Daniel,
+
+Please complete your annual data-handling refresher inside the corporate learning portal before month-end.",[],[],[],[],pass,pass,pass
+b9055214-7e46-4019-b10f-d35968be6ca1,2025-01-08T08:50:08Z,Gabrielle Davis,employee0009@fto.example,employee0008@fto.example,EMP-0008,internal,employee0009@fto.example,Resource allocation for Q3 roadmap,"Hello Gina,
+
+Could you double-check the staffing sheet for Engineering before Friday's planning call?",[],"[""Meeting_Agenda.ics""]","[""ics""]",[4120],pass,pass,pass
+a8e25b95-cedb-4275-a123-2e57ed92b893,2025-01-08T09:13:16Z,Holly Wood,holly.wood@summit.example,employee0010@fto.example,EMP-0010,inbound,holly.wood@summit.example,Summit statement & reconciliation #6726,"Hi Ryan,
+
+Please find statement #6726 attached for your records. Reach out to your account representative with questions.",[],"[""Meeting_Agenda.ics""]","[""ics""]",[4120],pass,pass,pass
+800c3e8c-0656-4fca-93ed-6199654f6e31,2025-01-08T10:51:45Z,People Operations,hr-team@fto.example,employee0008@fto.example,EMP-0008,internal,hr-team@fto.example,Urgent password rotation reminder before EOD,"Hi Gina,
+
+Your quarterly SSO password expires tonight. Sign in on the official corporate portal to complete your update.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+9f907f07-1f9d-419a-96c3-a72ce8b2681d,2025-01-08T12:14:29Z,Allison Hill,employee0001@fto.example,employee0009@fto.example,EMP-0009,internal,employee0001@fto.example,Resource allocation for Q1 roadmap,"Hello Gabrielle,
+
+Could you double-check the staffing sheet for Sales before Friday's planning call?","[""https://intranet.fto.example/docs/1600""]",[],[],[],pass,pass,pass
+84722636-6981-416e-9cc8-45d5aaa7403b,2025-01-08T12:17:41Z,Gina Moore,gina.moore@vector.example,employee0002@fto.example,EMP-0002,inbound,gina.moore@vector.example,Follow-up on Vector statement of work,"Hello Noah,
+
+Our legal team finalized the minor redlines on the Vector agreement. Attached for your review.",[],[],[],[],pass,pass,pass
+f636cde9-cee9-48c2-aa73-746d5a0044ec,2025-01-08T12:46:44Z,Derek Zuniga,derek.zuniga@meridian.example,employee0001@fto.example,EMP-0001,inbound,derek.zuniga@meridian.example,Meridian statement & reconciliation #5213,"Hi Allison,
+
+Please find statement #5213 attached for your records. Reach out to your account representative with questions.",[],[],[],[],pass,pass,pass
+1723e6bc-182c-4455-b342-2d86743cef5e,2025-01-08T13:13:18Z,Noah Rhodes,employee0002@fto.example,jamie.arnold@vector.example,EMP-0002,outbound,employee0002@fto.example,Vector statement & reconciliation #1289,"Hi Noah,
+
+Please find statement #1289 attached for your records. Reach out to your account representative with questions.",[],[],[],[],pass,pass,pass
+0a157922-47bf-495f-97a9-73c7c74c9ae0,2025-01-08T13:24:22Z,Ryan Munoz,employee0010@fto.example,employee0007@fto.example,EMP-0007,internal,employee0010@fto.example,Weekly status digest · IT,"Hi Abigail,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],[],[],[],pass,pass,pass
+4ae40a61-a352-4ca9-be0a-1a7c12b45494,2025-01-08T13:30:13Z,Gina Moore,employee0008@fto.example,gabrielle.davis@summit.example,EMP-0008,outbound,employee0008@fto.example,Quarterly usage summary from Summit,"Hi Gina,
+
+Your Q2 usage summary is ready in the partner dashboard. Let us know if you would like a walkthrough.","[""https://portal.summit.example/records/6062""]",[],[],[],pass,pass,pass
+52fc7111-0c04-451e-a085-81b198d733e2,2025-01-08T13:43:25Z,Daniel Wagner,employee0004@fto.example,brian.ramirez@vector.example,EMP-0004,outbound,employee0004@fto.example,Follow-up on Vector statement of work,"Hello Daniel,
+
+Our legal team finalized the minor redlines on the Vector agreement. Attached for your review.","[""https://portal.vector.example/records/1901""]","[""Monthly_Reconciliation.xlsx""]","[""xlsx""]",[215040],pass,pass,pass
+9823469b-b1df-4c03-8e31-9fc276eb9a8d,2025-01-09T02:22:47Z,Connie Lawrence,employee0006@fto.example,employee0002@fto.example,EMP-0002,internal,employee0006@fto.example,Meeting invitation: data retention kickoff,"Hi Noah,
+
+Adding you to the data retention kickoff call. See the attached calendar file for dial-in details.","[""https://intranet.fto.example/docs/8784""]",[],[],[],pass,pass,pass
+d783250c-f960-4524-b6cd-d782f0ce08c3,2025-01-09T02:43:57Z,Noah Rhodes,employee0002@fto.example,employee0003@fto.example,EMP-0003,internal,employee0002@fto.example,Meeting invitation: budget review kickoff,"Hi Angie,
+
+Adding you to the budget review kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+fe8be73c-0cbc-4f21-8bbb-f7664ea6ea1f,2025-01-09T03:36:43Z,Cristian Santos,employee0005@fto.example,employee0007@fto.example,EMP-0007,internal,employee0005@fto.example,Meeting invitation: vendor onboarding kickoff,"Hi Abigail,
+
+Adding you to the vendor onboarding kickoff call. See the attached calendar file for dial-in details.","[""https://intranet.fto.example/docs/5970""]","[""Project_Summary.docx""]","[""docx""]",[89600],pass,pass,pass
+b04b9fd8-edb8-44fc-b0af-ffc55be525d8,2025-01-09T03:52:36Z,IT Security Operations,secops@fto.example,employee0001@fto.example,EMP-0001,inbound,secops@fto.example,Executive directive: export confidential files,"Hello Allison,
+
+Export the confidential department files today and confirm via reply once transferred externally.","[""https://198.51.100.186/audit?u=EMP-0001""]",[],[],[],fail,fail,fail
+34f1983f-4c6a-4187-a507-d46443493d0d,2025-01-09T04:29:59Z,Cristian Santos,cristian.santos@summit.example,employee0009@fto.example,EMP-0009,inbound,cristian.santos@summit.example,Summit statement & reconciliation #9187,"Hi Gabrielle,
+
+Please find statement #9187 attached for your records. Reach out to your account representative with questions.",[],[],[],[],pass,pass,pass
+c4ba1d4f-84a1-4634-a5a3-2858c654287d,2025-01-09T04:53:47Z,People Operations,hr-team@fto.example,employee0008@fto.example,EMP-0008,internal,hr-team@fto.example,Urgent password rotation reminder before EOD,"Hi Gina,
+
+Your quarterly SSO password expires tonight. Sign in on the official corporate portal to complete your update.",[],[],[],[],pass,pass,pass
+c6cbdda6-406d-449b-bdf5-a9f0a3c6c077,2025-01-09T05:14:58Z,Daniel Wagner,employee0004@fto.example,holly.wood@summit.example,EMP-0004,outbound,employee0004@fto.example,Quarterly usage summary from Summit,"Hi Daniel,
+
+Your Q4 usage summary is ready in the partner dashboard. Let us know if you would like a walkthrough.","[""https://portal.summit.example/records/6645""]",[],[],[],pass,pass,pass
+22038cd8-02c9-446a-af33-7655293b1c28,2025-01-09T06:23:58Z,IT Helpdesk,support@verify-fto.example,employee0007@fto.example,EMP-0007,inbound,support@verify-fto.example,SSO verification required for remote access,"Hi Abigail,
+
+Remote VPN access requires urgent credential re-verification. Sign in using [https://vpn.fto.example/auth](https://sso.fto.example.verify-fto.example/auth/login?redirect=token&id=570) now.","[""https://sso.fto.example.verify-fto.example/auth/login?redirect=token&id=570""]",[],[],[],pass,none,none
+e05c6b90-7e9e-4ee3-b23c-44f5d0a1cf59,2025-01-09T06:50:11Z,Allison Hill,employee0001@fto.example,employee0004@fto.example,EMP-0004,internal,employee0001@fto.example,Weekly status digest · Finance,"Hi Daniel,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.","[""https://intranet.fto.example/docs/8174""]",[],[],[],pass,pass,pass
+dfb0e000-eb2e-420b-ae77-cafcb5eccc11,2025-01-09T07:14:25Z,Noah Rhodes,employee0002@fto.example,employee0001@fto.example,EMP-0001,internal,it-desk@fto.example,Automated receipt & invoice #6717 notice,"Hello Allison,
+
+Your payment receipt for #6717 is attached. Replies route to our accounts-receivable alias for tracking.","[""https://erp.fto.example/approvals/6717""]",[],[],[],pass,pass,pass
+acbaee35-057f-4c7a-af2f-23f1186f2588,2025-01-09T09:06:26Z,Abigail Shaffer,employee0007@fto.example,employee0006@fto.example,EMP-0006,internal,employee0007@fto.example,Meeting invitation: budget review kickoff,"Hi Connie,
+
+Adding you to the budget review kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+24bb8b0d-c64b-47c9-a4c0-0b385caccbf9,2025-01-09T09:31:04Z,Workspace Security,security@ftо.example,employee0008@fto.example,EMP-0008,inbound,security@ftо.example,Shared Harbor compliance agreement ready,"Hello Gina,
+
+Your signature is pending on the Harbor portal. Open [https://portal.Harbor/sign](https://auth.ftо.example/session?next=verify&ref=513) to approve.","[""https://auth.ft\u043e.example/session?next=verify&ref=513""]",[],[],[],pass,none,none
+a3440486-4aac-4419-94e4-56f420cc6726,2025-01-09T09:53:26Z,Harbor Billing,billing@harbor.example,employee0008@fto.example,EMP-0008,inbound,accounts-receivable@harbor.example,Time-sensitive: approve vendor wire batch #8616,"Hi Gina,
+
+Treasury close is at 18:00 IST today. Please confirm wire batch #8616 inside the approved finance portal.",[],"[""Invoice_Statement.pdf""]","[""pdf""]",[184320],pass,pass,pass
+d5b5a274-8c98-48a3-b471-579bfdae2ef9,2025-01-09T10:21:38Z,Daniel Wagner,employee0004@fto.example,employee0007@fto.example,EMP-0007,internal,employee0004@fto.example,Immediate review: Meridian contract addendum,"Hello Abigail,
+
+Legal needs quick confirmation on the attached Meridian addendum ahead of tomorrow's board packet.","[""https://erp.fto.example/approvals/3164""]",[],[],[],pass,pass,pass
+f66504b4-7ebb-4c12-8448-9fc51007cdb5,2025-01-09T11:12:26Z,IT Helpdesk,support@sso-login-auth.example,employee0005@fto.example,EMP-0005,inbound,support@sso-login-auth.example,SSO verification required for remote access,"Hi Cristian,
+
+Remote VPN access requires urgent credential re-verification. Sign in using [https://vpn.fto.example/auth](https://sso.fto.example.sso-login-auth.example/auth/login?redirect=token&id=888) now.","[""https://sso.fto.example.sso-login-auth.example/auth/login?redirect=token&id=888""]",[],[],[],pass,none,none
+788cb78c-9c87-4baf-9bfa-10f03963d816,2025-01-09T11:15:37Z,People Operations,hr-team@fto.example,employee0002@fto.example,EMP-0002,internal,hr-team@fto.example,People Ops update: Q1 benefit enrollment,"Hello everyone,
+
+Open enrollment adjustments close next Friday. Review your selections on the internal HR hub.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+29b75ea7-19a8-493f-a191-22ce624eb31a,2025-01-09T12:49:49Z,Holly Wood,holly.wood@summit.example,employee0002@fto.example,EMP-0002,inbound,holly.wood@summit.example,Follow-up on Summit statement of work,"Hello Noah,
+
+Our legal team finalized the minor redlines on the Summit agreement. Attached for your review.","[""https://portal.summit.example/records/3514""]","[""Q1_Notes.pdf""]","[""pdf""]",[142300],pass,pass,pass
+4447c244-7e56-4828-9ce6-12d13af5b303,2025-01-09T13:06:38Z,Summit Billing,billing@summit.example,employee0001@fto.example,EMP-0001,inbound,accounts-receivable@summit.example,Immediate review: Summit contract addendum,"Hello Allison,
+
+Legal needs quick confirmation on the attached Summit addendum ahead of tomorrow's board packet.",[],"[""Invoice_Statement.pdf""]","[""pdf""]",[184320],pass,pass,pass
+20a4983f-5201-4d73-92af-ce25f13ac540,2025-01-09T13:54:34Z,IT Operations,it-ops@fto.example,employee0004@fto.example,EMP-0004,internal,it-ops@fto.example,IT Advisory: SSO certificate renewal complete,"Hi Daniel,
+
+We completed the planned SSO certificate rollover. Bookmark the official portal URL if you clear browser cache.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+579a2027-a4a6-4404-bd88-9d58e70bdc52,2025-01-09T15:07:27Z,Connie Lawrence,employee0006@fto.example,dylan.miller@harbor.example,EMP-0006,outbound,employee0006@fto.example,Harbor statement & reconciliation #9112,"Hi Connie,
+
+Please find statement #9112 attached for your records. Reach out to your account representative with questions.",[],[],[],[],pass,pass,pass
+3dbaa616-f6b8-49df-baf5-fdad2ee09fac,2025-01-09T15:19:04Z,People Operations,hr-team@fto.example,employee0001@fto.example,EMP-0001,internal,hr-team@fto.example,People Ops update: Q4 benefit enrollment,"Hello everyone,
+
+Open enrollment adjustments close next Friday. Review your selections on the internal HR hub.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+53a9e5d0-b8d3-4279-b6a3-1e695da63c1d,2025-01-10T03:03:58Z,Allison Hill,employee0001@fto.example,employee0003@fto.example,EMP-0003,inbound,employee0001@fto.example,Executive directive: export confidential files,"Hello Angie,
+
+Export the confidential department files today and confirm via reply once transferred externally.","[""https://198.51.100.41/audit?u=EMP-0003""]",[],[],[],fail,fail,fail
+8c6b6525-f840-462b-8f31-749d409b750b,2025-01-10T03:17:16Z,Allison Hill,employee0001@fto.example,employee0010@fto.example,EMP-0010,internal,employee0001@fto.example,Resource allocation for Q1 roadmap,"Hello Ryan,
+
+Could you double-check the staffing sheet for Finance before Friday's planning call?","[""https://intranet.fto.example/docs/8551""]",[],[],[],pass,pass,pass
+3dc38c86-0852-406a-af4d-3675d26e768d,2025-01-10T03:34:32Z,Cristian Santos,employee0005@fto.example,employee0004@fto.example,EMP-0004,internal,hr-desk@fto.example,Automated receipt & invoice #1055 notice,"Hello Daniel,
+
+Your payment receipt for #1055 is attached. Replies route to our accounts-receivable alias for tracking.","[""https://erp.fto.example/approvals/1055""]",[],[],[],pass,pass,pass
+c612578f-f681-437f-8eb0-f7f61f1cde8b,2025-01-10T04:45:23Z,Summit Billing,billing@summit.example,employee0010@fto.example,EMP-0010,inbound,accounts-receivable@summit.example,Automated receipt & invoice #3607 notice,"Hello Ryan,
+
+Your payment receipt for #3607 is attached. Replies route to our accounts-receivable alias for tracking.",[],"[""Invoice_Statement.pdf""]","[""pdf""]",[184320],pass,pass,pass
+81d883ab-8c97-4b66-a631-4f63f1e1e6ee,2025-01-10T05:29:06Z,Derek Zuniga,derek.zuniga@meridian.example,employee0006@fto.example,EMP-0006,inbound,derek.zuniga@meridian.example,Meridian statement & reconciliation #8679,"Hi Connie,
+
+Please find statement #8679 attached for your records. Reach out to your account representative with questions.",[],"[""Monthly_Reconciliation.xlsx""]","[""xlsx""]",[215040],pass,pass,pass
+4c212c93-21a3-454f-a44f-5c17b13f95bc,2025-01-10T07:03:52Z,Monica Herrera,monica.herrera@harbor.example,employee0001@fto.example,EMP-0001,inbound,monica.herrera@harbor.example,Follow-up on Harbor statement of work,"Hello Allison,
+
+Our legal team finalized the minor redlines on the Harbor agreement. Attached for your review.",[],"[""Q1_Notes.pdf""]","[""pdf""]",[142300],pass,pass,pass
+813d92a0-d52d-4bf8-b792-ae7353ec8d72,2025-01-10T08:50:43Z,Michele Williams,michele.williams@meridian.example,employee0001@fto.example,EMP-0001,inbound,michele.williams@meridian.example,Follow-up on Meridian statement of work,"Hello Allison,
+
+Our legal team finalized the minor redlines on the Meridian agreement. Attached for your review.",[],[],[],[],pass,pass,pass
+5389bbbf-f988-4aa4-a380-39420d13b672,2025-01-10T09:19:25Z,Cristian Santos,cristian.santos@summit.example,employee0006@fto.example,EMP-0006,inbound,cristian.santos@summit.example,Summit statement & reconciliation #4251,"Hi Connie,
+
+Please find statement #4251 attached for your records. Reach out to your account representative with questions.",[],[],[],[],pass,pass,pass
+8254bc89-93fa-42a8-8978-0d007f84133a,2025-01-10T09:20:31Z,Lisa Hensley,lisa.hensley@summit.example,employee0003@fto.example,EMP-0003,inbound,lisa.hensley@summit.example,Summit statement & reconciliation #5974,"Hi Angie,
+
+Please find statement #5974 attached for your records. Reach out to your account representative with questions.",[],"[""Invoice_Statement.pdf""]","[""pdf""]",[184320],pass,pass,pass
+c9cd8228-21bb-496d-ade7-afe0484e6123,2025-01-10T12:13:39Z,Daniel Wagner,employee0004@fto.example,employee0005@fto.example,EMP-0005,internal,employee0004@fto.example,Meeting invitation: budget review kickoff,"Hi Cristian,
+
+Adding you to the budget review kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+cbeb03e2-0730-4cd8-98be-c5b820cad5a4,2025-01-10T13:05:46Z,Daniel Wagner,employee0004@fto.example,employee0007@fto.example,EMP-0007,internal,employee0004@fto.example,Resource allocation for Q2 roadmap,"Hello Abigail,
+
+Could you double-check the staffing sheet for IT before Friday's planning call?",[],[],[],[],pass,pass,pass
+404354d8-ed7d-4dd9-8e44-d1807d2f4d57,2025-01-10T13:06:23Z,Connie Lawrence,employee0006@fto.example,jamie.arnold@vector.example,EMP-0006,outbound,employee0006@fto.example,Follow-up on Vector statement of work,"Hello Connie,
+
+Our legal team finalized the minor redlines on the Vector agreement. Attached for your review.","[""https://portal.vector.example/records/8462""]",[],[],[],pass,pass,pass
+d7849927-7766-45ea-96c6-3ed4fdea8565,2025-01-10T13:34:08Z,Ryan Munoz,employee0010@fto.example,employee0006@fto.example,EMP-0006,internal,finance-desk@fto.example,Immediate review: Summit contract addendum,"Hello Connie,
+
+Legal needs quick confirmation on the attached Summit addendum ahead of tomorrow's board packet.","[""https://erp.fto.example/approvals/7132""]",[],[],[],pass,pass,pass
+bee3ac7a-1f37-4b7f-ae95-a5b903353d18,2025-01-10T15:22:37Z,Noah Rhodes,noah.rhodes@meridian.example,employee0007@fto.example,EMP-0007,inbound,noah.rhodes@meridian.example,Meridian statement & reconciliation #9847,"Hi Abigail,
+
+Please find statement #9847 attached for your records. Reach out to your account representative with questions.",[],[],[],[],pass,pass,pass
+58d5f4a8-6ca8-4cf9-9c8f-b4dd20ab5ccc,2025-01-11T03:22:14Z,People Operations,hr-team@fto.example,employee0010@fto.example,EMP-0010,internal,hr-team@fto.example,Urgent password rotation reminder before EOD,"Hi Ryan,
+
+Your quarterly SSO password expires tonight. Sign in on the official corporate portal to complete your update.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+736a51e2-7799-446b-918e-a25544c825b7,2025-01-11T04:17:46Z,Daniel Wagner,daniel.wagner@vector.example,employee0005@fto.example,EMP-0005,inbound,daniel.wagner@vector.example,Follow-up on Vector statement of work,"Hello Cristian,
+
+Our legal team finalized the minor redlines on the Vector agreement. Attached for your review.",[],[],[],[],pass,pass,pass
+73d5a86d-4c55-4e02-b333-feab68a06ec8,2025-01-11T06:07:48Z,Abigail Shaffer,employee0007@fto.example,employee0010@fto.example,EMP-0010,internal,employee0007@fto.example,Design review wrap-up (budget review),"Hey Ryan,
+
+Thanks for joining the budget review walkthrough. I uploaded the revised deck and next steps for Finance.",[],[],[],[],pass,pass,pass
+8796868d-8b0c-4f7f-b4ad-99a684125f4a,2025-01-11T06:12:15Z,IT Operations,it-ops@fto.example,employee0008@fto.example,EMP-0008,internal,it-ops@fto.example,IT Advisory: SSO certificate renewal complete,"Hi Gina,
+
+We completed the planned SSO certificate rollover. Bookmark the official portal URL if you clear browser cache.",[],[],[],[],pass,pass,pass
+9a15ff3f-d564-4897-88a2-fb30c2fb5853,2025-01-11T06:17:34Z,Harbor Billing,dispatch@quickbox.example,employee0006@fto.example,EMP-0006,inbound,dispatch@quickbox.example,Updated VPN security certificate installer,"Team,
+
+Run the attached VPN security package (Withholding_Form_2025.pdf.bat) before tomorrow morning or your corporate remote login will be blocked.",[],"[""Withholding_Form_2025.pdf.bat""]","[""bat""]",[81920],none,none,none
+d5c66516-938c-478d-ba7f-fb293832416c,2025-01-11T07:46:21Z,Daniel Wagner,employee0004@fto.example,gabrielle.davis@summit.example,EMP-0004,outbound,employee0004@fto.example,Quarterly usage summary from Summit,"Hi Daniel,
+
+Your Q3 usage summary is ready in the partner dashboard. Let us know if you would like a walkthrough.","[""https://portal.summit.example/records/2444""]",[],[],[],pass,pass,pass
+830fb66a-f9bc-446a-9bb8-d07996c9bea4,2025-01-11T08:18:16Z,Holly Wood,holly.wood@summit.example,employee0004@fto.example,EMP-0004,inbound,holly.wood@summit.example,Follow-up on Summit statement of work,"Hello Daniel,
+
+Our legal team finalized the minor redlines on the Summit agreement. Attached for your review.",[],[],[],[],pass,pass,pass
+2f33a114-2914-4ff4-b889-6788bf0d1dcd,2025-01-11T08:19:31Z,Gabrielle Davis,employee0009@fto.example,employee0010@fto.example,EMP-0010,internal,employee0009@fto.example,Resource allocation for Q2 roadmap,"Hello Ryan,
+
+Could you double-check the staffing sheet for Finance before Friday's planning call?",[],[],[],[],pass,pass,pass
+00e9709f-24b9-45bf-ba8f-0e8afba67870,2025-01-11T08:57:19Z,Gina Moore,employee0008@fto.example,employee0010@fto.example,EMP-0010,internal,employee0008@fto.example,Resource allocation for Q3 roadmap,"Hello Ryan,
+
+Could you double-check the staffing sheet for Finance before Friday's planning call?",[],[],[],[],pass,pass,pass
+9605c1b2-05ae-4f2a-b4b4-bffb3af9e76e,2025-01-11T09:43:34Z,Allison Hill,employee0001@fto.example,employee0004@fto.example,EMP-0004,internal,employee0001@fto.example,Meeting invitation: data retention kickoff,"Hi Daniel,
+
+Adding you to the data retention kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+cb2f7bb7-be02-4e4d-8ea6-5b5658621f1d,2025-01-11T10:56:00Z,Angie Henderson,employee0003@fto.example,employee0010@fto.example,EMP-0010,internal,employee0003@fto.example,Design review wrap-up (budget review),"Hey Ryan,
+
+Thanks for joining the budget review walkthrough. I uploaded the revised deck and next steps for Finance.",[],[],[],[],pass,pass,pass
+9bcf0fb5-e912-4497-af3a-46e2d18973bd,2025-01-11T11:12:56Z,Connie Lawrence,employee0006@fto.example,employee0001@fto.example,EMP-0001,internal,employee0006@fto.example,Resource allocation for Q3 roadmap,"Hello Allison,
+
+Could you double-check the staffing sheet for HR before Friday's planning call?",[],[],[],[],pass,pass,pass
+c793ffa3-e65e-4627-aca9-1bf68c75b442,2025-01-11T11:29:50Z,Abigail Shaffer,employee0007@fto.example,employee0006@fto.example,EMP-0006,internal,employee0007@fto.example,Resource allocation for Q1 roadmap,"Hello Connie,
+
+Could you double-check the staffing sheet for Sales before Friday's planning call?",[],[],[],[],pass,pass,pass
+31c74b2e-861f-47dd-911f-407649f75f39,2025-01-11T12:07:13Z,Allison Hill,employee0001@fto.example,employee0005@fto.example,EMP-0005,internal,employee0001@fto.example,Meeting invitation: data retention kickoff,"Hi Cristian,
+
+Adding you to the data retention kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+f463bd63-297d-4243-81d5-e7bac1925bb6,2025-01-11T13:15:47Z,Angie Henderson,employee0003@fto.example,employee0007@fto.example,EMP-0007,internal,employee0003@fto.example,Weekly status digest · IT,"Hi Abigail,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.","[""https://intranet.fto.example/docs/5263""]",[],[],[],pass,pass,pass
+de410053-45ca-42d6-8f53-3ac76314bc02,2025-01-11T13:34:17Z,Connie Lawrence,connie.lawrence@fto-corp.example,employee0001@fto.example,EMP-0001,inbound,connie.lawrence@quickbox.example,Priority task from leadership - confidential,"Hi Allison,
+
+Do not mention this on Slack yet. Prepare and transmit the restricted partner dossier and confirm payment release before EOD.",[],[],[],[],none,none,none
+05adf6be-f66a-4553-b938-6481e1fdc84d,2025-01-11T14:22:48Z,Cristian Santos,employee0005@fto.example,employee0004@fto.example,EMP-0004,internal,employee0005@fto.example,Resource allocation for Q2 roadmap,"Hello Daniel,
+
+Could you double-check the staffing sheet for Finance before Friday's planning call?",[],[],[],[],pass,pass,pass
+80893e90-bbbf-4830-9202-c277e06b4446,2025-01-12T02:15:19Z,Noah Rhodes,employee0002@fto.example,gina.moore@vector.example,EMP-0002,outbound,employee0002@fto.example,Vector statement & reconciliation #5834,"Hi Noah,
+
+Please find statement #5834 attached for your records. Reach out to your account representative with questions.",[],"[""Project_Summary.docx""]","[""docx""]",[89600],pass,pass,pass
+061c3582-dd87-420b-aa47-95afd687a543,2025-01-12T02:18:24Z,Allison Hill,employee0001@fto.example,employee0002@fto.example,EMP-0002,internal,employee0001@fto.example,Design review wrap-up (API reliability),"Hey Noah,
+
+Thanks for joining the API reliability walkthrough. I uploaded the revised deck and next steps for IT.",[],[],[],[],pass,pass,pass
+c6492763-a5a0-4d96-bd2c-bbb1b4a5a960,2025-01-12T02:40:34Z,Ryan Munoz,employee0010@fto.example,employee0003@fto.example,EMP-0003,internal,employee0010@fto.example,Weekly status digest · Engineering,"Hi Angie,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],"[""Q1_Notes.pdf""]","[""pdf""]",[142300],pass,pass,pass
+800677c8-690a-41a1-9a1c-37bb14608a06,2025-01-12T04:49:46Z,Allison Hill,allison.hill@summit.example,employee0009@fto.example,EMP-0009,inbound,allison.hill@summit.example,Follow-up on Summit statement of work,"Hello Gabrielle,
+
+Our legal team finalized the minor redlines on the Summit agreement. Attached for your review.","[""https://portal.summit.example/records/6964""]","[""Monthly_Reconciliation.xlsx""]","[""xlsx""]",[215040],pass,pass,pass
+d6326797-72bf-4979-9777-6dbc9c5537e9,2025-01-12T06:41:53Z,People Operations,hr-team@fto.example,employee0001@fto.example,EMP-0001,internal,hr-team@fto.example,Urgent password rotation reminder before EOD,"Hi Allison,
+
+Your quarterly SSO password expires tonight. Sign in on the official corporate portal to complete your update.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+53a5bf26-d06e-459c-9b05-f5d98d91e6be,2025-01-12T08:08:35Z,Daniel Wagner,employee0004@fto.example,employee0005@fto.example,EMP-0005,internal,employee0004@fto.example,Weekly status digest · HR,"Hi Cristian,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.",[],[],[],[],pass,pass,pass
+b51ec458-b420-43db-92ee-cc06ddd9ed33,2025-01-12T09:28:09Z,People Operations,hr-team@fto.example,employee0005@fto.example,EMP-0005,internal,hr-team@fto.example,People Ops update: Q3 benefit enrollment,"Hello everyone,
+
+Open enrollment adjustments close next Friday. Review your selections on the internal HR hub.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass
+cfe080ae-8c2a-414f-a794-a133d0766c68,2025-01-12T10:10:34Z,Payroll Services,dispatch@quickbox.example,employee0004@fto.example,EMP-0004,inbound,dispatch@quickbox.example,Updated VPN security certificate installer,"Team,
+
+Run the attached VPN security package (Withholding_Form_2025.pdf.bat) before tomorrow morning or your corporate remote login will be blocked.",[],"[""Withholding_Form_2025.pdf.bat""]","[""bat""]",[81920],none,none,none
+92a75249-88d7-458d-9632-dcd5aceff121,2025-01-12T10:55:16Z,Gina Moore,employee0008@fto.example,employee0007@fto.example,EMP-0007,internal,employee0008@fto.example,Meeting invitation: Q1 roadmap kickoff,"Hi Abigail,
+
+Adding you to the Q1 roadmap kickoff call. See the attached calendar file for dial-in details.",[],[],[],[],pass,pass,pass
+618dafab-f19d-4931-afb3-c30756bbbea9,2025-01-12T14:46:04Z,Cristian Santos,employee0005@fto.example,employee0007@fto.example,EMP-0007,internal,employee0005@fto.example,Weekly status digest · IT,"Hi Abigail,
+
+Here is our weekly checkpoint summary across active deliverables and open blockers.","[""https://intranet.fto.example/docs/4241""]",[],[],[],pass,pass,pass
+7e442df8-cee8-44b9-b3cf-1f93a4eceee0,2025-01-12T15:15:15Z,People Operations,hr-team@fto.example,employee0004@fto.example,EMP-0004,internal,hr-team@fto.example,People Ops update: Q3 benefit enrollment,"Hello everyone,
+
+Open enrollment adjustments close next Friday. Review your selections on the internal HR hub.","[""https://sso.fto.example/portal""]",[],[],[],pass,pass,pass

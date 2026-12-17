@@ -1,221 +1,189 @@
-# FTO · Finding the outlie
+# FTO · Finding the Outlier
 
-FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard shows activity, detected incidents, and an optional evaluation against the simulator's reference labels. The generator and detector also run from Python without starting Flask.
+FTO is a corporate security simulation, detection, and investigation platform covering two security workflows:
+- **Checkpoint 1 — Data Leak Detection:** Generates corporate sign-in, file, network, and email telemetry, trains an Isolation Forest on normal activity, and flags unapproved confidential transfers.
+- **Checkpoint 2 — Email Security & Impersonation Detection:** Generates corporate emails and user interactions, detects phishing and impersonation using identity checks, static rules, and a TF-IDF + Logistic Regression NLP classifier, and links email compromises to downstream data leaks.
 
-## Setup and execution
+---
 
-Use Python 3.14 for the pinned simulator version and Node.js 22.12 or newer for the dashboard.
+## Quick Start (Clone & Run)
+
+**Prerequisites:** Python `3.14` (recommended) and Node.js `22.12+`.
+
+### 1. Clone and install dependencies
 
 ```bash
-python -m venv .venv
-# Activate the environment, then run the following commands.
+git clone https://github.com/Dushyant7090/theOutliers.git
+cd theOutliers
+
+python3.14 -m venv .venv
+source .venv/bin/activate        # PowerShell: .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python -m simulator.generate
-python -m pytest
-```
 
-Activate with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in a POSIX shell. You can also call the virtual environment's Python directly.
-
-| Argument | Default | Behavior |
-| --- | --- | --- |
-| `--employees` | `100` | Integer, minimum 5. Employees are distributed across the five departments. |
-| `--days` | `30` | Positive integer. The repeated-transfer scenario requires at least 3 days. |
-| `--seed` | `42` | Nonnegative integer. The same configuration and package versions reproduce the CSV bytes. |
-| `--start-date` | `2025-01-06` | First local simulation date, in `YYYY-MM-DD` format. |
-| `--scenarios` | All five scenarios | Space-separated scenario names from the incident table below, or `none` for normal-only data. |
-| `--incidents-per-scenario` | `5` | Positive integer. The default generates 25 incidents. Employees can be reused when a group is smaller than the requested count. |
-| `--output-dir` | `data` | Destination for `raw/` and `evaluation/` folders. Run one generator at a time per output directory. |
-
-```bash
-# Earlier normal baseline with legitimate exceptions and an empty evaluation CSV
-python -m simulator.generate --seed 41 --start-date 2024-12-01 --scenarios none --output-dir data/baseline
-
-# Separate evaluation run with a different seed
-python -m simulator.generate --seed 73 --start-date 2025-02-10 --output-dir data/fresh
-
-# Fit the model on the baseline, save it locally, and evaluate on the fresh dataset
-python -m detection --training-dir data/baseline --dataset data/fresh --evaluate
-
-# Reuse the saved model for detections in a different held-out run
-python -m detection --dataset data --model data/detection/model.json
-
-# Regenerate the committed sample
-python -m simulator.generate --employees 10 --days 7 --seed 42 --incidents-per-scenario 1 --output-dir data/sample
-```
-
-The generator validates the data, reopens the six exported CSVs, checks their integrity, and prints row and incident counts. The detector loads only the five raw CSVs. The evaluation command reads the corresponding evaluation CSV after detection finishes.
-
-### Stage 2 · Preprocessing and feature engineering
-
-From the repository root, run the following command in PowerShell or a POSIX shell with the Python environment active. It exports features without training a model or producing incidents.
-
-```bash
-python -m preprocessing.pipeline --training-dir data/training/raw --testing-dir data/testing/raw --output-dir data/processed
-```
-
-Supply either a dataset root or its raw CSV directory. Use `--windows 7 30` to set lookback windows in calendar days and `--minimum-baseline-samples 5` to set the employee and department sample threshold. The command treats the designated training directory as a trusted normal-only reference corpus. It rejects overlapping event IDs. The original simulation splits use independent seeds on the same calendar dates. For chronological holdouts, point to an earlier normal-only split such as `data/baseline/raw` and use `--require-prior-training`. Rolling history is computed independently within each split in both modes.
-
-| Artifact in each split | Grain and meaning |
-| --- | --- |
-| `normalized_events.csv` | One chronological UTC row per original event with its ID, employee, session and device keys, source filename, logical CSV row number (header is row 1), and source-specific fields as JSON. |
-| `session_features.csv` | One row per session, cut off at its final observed event. Includes login outcomes and office-hours context, device indicators, file activity and permissions, outbound volume and approvals, email attachments, earlier-day history, and deviations from training baselines. |
-| `employee_daily_features.csv` | One row per employee and active local calendar date (UTC+05:30). Events and transfer volume follow their local date. Sessions count on their first observed date. Includes day totals, previous active-day volume mean, median and population standard deviation, transfer frequency, recurring file/destination combinations, new devices, and changes in confidential file access. |
-| `ml_features.csv` | One finite numeric vector per session, in the same order as the session CSV. It contains no IDs, labels, names, raw categorical values or timestamps. |
-| `evidence_index.json` | Maps zero-based ML row offsets to session and source event IDs. Outbound entries record their preceding successful file read, matched network copies, approval and authorization context when supported by the logs. |
-
-File counts and confidential accessed bytes count each successfully accessed file once per aggregation. The network record counts describe source telemetry. Transfer bytes use application-level outbound sends and attachments with matched copies counted once. A copy must share the session, the file and size, and occur within 90 seconds on the same local date. When classification cannot be traced to a preceding successful read, it is unknown. Rolling comparisons use only earlier active dates within the requested calendar window. Same-day recurring transfers contribute observation counts in the daily output, while the distinct-date feature counts matching earlier dates. No test data fit baselines or imputation values.
-
-The shared artifacts in `data/processed/artifacts/` contain employee, department and population statistics for session activity, login times and frequency, file access, outbound traffic and attachments. Each statistic includes the sample count, median, interquartile range, and 95th and 99th percentiles. Session comparisons use an employee profile when the identity matches and enough observations exist, else the department or population reference. If the IQR is zero or no reference exists, the deviation is zero. Missing successful login times are marked in the session data and imputed using the training median when forming the model matrix. Byte features use signed `log1p`. The schema records the sorted feature names and learned imputation medians. Malformed required data and inconsistent references fail validation. Blank optional approval and file references are accepted.
-
-Stage 3 can read the numeric matrix with the fixed schema and resolve supporting events through the matching evidence index. For Python integration, use `preprocessing.pipeline.prepare()` for an in-memory dataset or `run()` to fit and export both splits. The package separates ingestion, shared event relationships, aggregation, baselines and transformations. The existing detector, simulator, API and dashboard keep their established behavior. Generated artifacts stay ignored by Git.
-
-### How detection works
-
-- **Correlation.** Normalize all four activity logs into timestamped events. Within each employee, device and session, join an outbound network send or attachment to the preceding successful read using file ID and size. A matching email network copy or mail relay within 90 seconds contributes evidence to the attachment. It contributes no second copy of the bytes.
-- **Behavior.** Build session features, employee-day counts and transfer volumes, and history computed strictly from previous active dates. Fit the NumPy Isolation Forest on earlier normal-only raw data, with authenticated overtime, approved backups and ordinary failed sign-ins included. The model uses 100 trees, subsamples up to 256 training sessions per tree, and scores observations using their average isolation path length. The saved JSON contains the trees, feature order, training dates, scores and employee and department transfer baselines. Use a known normal source for training. Training dates must precede the entire analysis dataset.
-- **Rules.** Flag unapproved confidential sends, unapproved external confidential attachments, failed sign-ins followed by an unmanaged-device sign-in and unapproved send, confidential transfers above a baseline threshold, and repeated unapproved sends involving the same account, file and destination. For large transfers the default cutoff is the higher of 64 MiB and three times a normal 99th-percentile volume estimate. Employee and department estimates use the pooled baseline when history is sparse.
-- **Incidents.** Merge signals on the same transfer or on the same session and destination. A recurring signal can link several sessions. The highest-weight rule supplies the title. Risk combines rule weights and a score based on how unusual the session was relative to training. The score prioritizes review. The result includes the triggered rules, explanations, exact event IDs, volumes and a chronological evidence trail. The current detector requires at least one rule to create a case and uses Isolation Forest scores to rank it. Inference is batch-mode because day aggregates include the whole observed day.
-- **Evaluation.** Match detections and reference incidents one-to-one by employee, overlapping time windows and shared event IDs. The headline metrics use incidents as the unit. The confusion matrix uses deduplicated external network sends and external attachments as the unit, and counts unflagged, unlabeled outbound transfers as true negatives. Undefined rates are shown as unavailable.
-
-Adjust thresholds and weights with a JSON file passed to `--settings` or `FTO_DETECTION_SETTINGS`. Settings include `failed_logins`, `auth_failure_window_minutes`, `repeat_days`, `repeat_window_days`, `min_large_transfer_bytes`, `baseline_multiplier`, `min_baseline_transfers`, `rule_weights`, `extra_rule_points`, `anomaly_points`, and the ascending `severity_thresholds` for Medium, High and Critical. A `rule_weights` override includes all five rule codes from the scenario table.
-
-### Dashboard
-
-```bash
 npm --prefix frontend ci
 npm --prefix frontend run build
+```
+
+### 2. Run the dashboard immediately (uses committed `data/sample` or generated `data/`)
+
+```bash
 python -m flask --app app run
 ```
 
-Open [the local dashboard](http://127.0.0.1:5000). Select the sample, default, testing or fresh dataset when its five raw CSVs exist. Use **Run Detection** after replacing files in the selected dataset. Set `FTO_DATA_DIR` before starting Flask to make another dataset selectable. Set `FTO_MODEL_PATH` to a saved model to use a specific training run. Without an explicit model, Flask builds and saves a separate earlier synthetic normal baseline for the dataset's start date. For React development, keep Flask running and use `npm --prefix frontend run dev` to start Vite.
+Open **http://127.0.0.1:5000** in your browser.
 
-**Overview** ranks days by flagged transfer volume or count and compares flagged volume by destination. Select a bar to open matching investigations. **Investigations** supports search, filters, and sorting by risk, date or volume. Each case includes a risk breakdown, session evidence, and an optional expansion for original records. Save a status, notes and conclusion before downloading the JSON report. Notes are stored locally in SQLite under data/detection and scoped to the dataset and incident. **Data Sources** lists input volumes. **Detection Performance** shows the synthetic evaluation when reference labels are available.
+### 3. Generate full datasets, train models, and run CLI pipelines
 
-`GET /api/datasets` lists available runs. `GET /api/overview` serves counts and incident summaries, `POST /api/detect` reruns detection, and `GET /api/incidents/<incident_id>` serves evidence. These endpoints operate without evaluation labels. `GET /api/evaluation` compares completed detections with reference labels. Pass `?dataset=<id>` to select a dataset. The browser and Flask routes are intended for local use.
+```bash
+# 1) Earlier normal-only baseline (for training Isolation Forest & phishing NLP model)
+python -m simulator.generate --seed 41 --start-date 2024-12-01 --scenarios none --output-dir data/baseline
+python -m simulator.email_messages --dataset data/baseline --total-emails 2000 --phishing-per-scenario 30 --seed 2042 --split train --start-date 2024-12-01 --days 30
 
-## Project structure
+# 2) Full 30-day evaluation dataset (100 employees, ~52,800 activity events, 5,000 emails)
+python -m simulator.generate
+python -m simulator.email_messages --dataset data --total-emails 5000 --phishing-per-scenario 20 --seed 1042 --split eval
 
-```text
-simulator/
-  __init__.py          Python package
-  config.py            Defaults, departments and simulation parameters
-  employees.py         Fictional staff and file catalog
-  normal_activity.py   Sessions, baseline activity and legitimate exceptions
-  leak_scenarios.py    Simulated incident evidence and evaluation links
-  validation.py        CSV contracts and integrity checks
-  generate.py          CLI, generation and export
-detection/             Preprocessing, detection rules, model, incident creation and evaluation
-app.py                 Flask dashboard API and static serving
-frontend/              React interface, Vite build and npm lockfile
-data/sample/raw/       Committed demonstration CSVs
-data/sample/evaluation/  Committed sample labels
-data/raw/              Default generated activity CSVs
-data/evaluation/       Default generated labels
-tests/test_simulator.py
-requirements.txt
-.gitignore
-README.md
+# 3) Run Checkpoint 1 leak detection + Checkpoint 2 email detection + evaluation
+python -m detection --training-dir data/baseline --dataset data --evaluate
+python -m phishing --training-dir data/baseline --dataset data --leak-model data/detection/model.json --evaluate
 ```
 
-## CSV contracts
+### 4. Run automated tests
 
-CSV files are UTF-8 with headers. Activity timestamps use UTC ISO 8601 strings with second precision and the `Z` offset. Working-hour fields and daily dashboard buckets use UTC+05:30. All size and volume fields are integers in bytes. Optional text fields use an empty cell when absent. Event, session, device, file, approval, and incident IDs use deterministic UUIDv4-formatted strings. Event IDs are unique across all four logs. Session, device, file, and approval IDs recur when records describe the same entity.
+```bash
+python -m pytest
+```
 
-### `employees.csv`
+> **Tip for frontend development:** Keep Flask running (`python -m flask --app app run`) and start Vite dev server with `npm --prefix frontend run dev`.
 
-| Field | Type | Meaning / values |
-| --- | --- | --- |
-| `employee_id` | Text | Unique staff reference in the format `EMP-0001`. |
-| `display_name` | Text | Fictional Faker-generated name. |
-| `department` | Enum | `Engineering`, `Finance`, `HR`, `Sales`, `IT`. |
-| `role` | Text | Department role such as Engineer or Finance Lead. |
-| `email` | Text | Unique account at `fto.example`. |
-| `primary_device_id` | UUID | Assigned managed device. An employee may use other devices in the activity logs. |
-| `work_start_local` | Time text | Scheduled start in `HH:MM`, UTC+05:30. |
-| `work_end_local` | Time text | Scheduled end in `HH:MM`, UTC+05:30. |
-| `clearance_level` | Enum | `public`, `internal`, or `confidential`, in ascending order. Generated staff have internal or confidential clearance. |
-| `authorized_repositories` | JSON array in CSV text | `shared` plus the department's repository. |
+---
 
-Department repositories are `product` for Engineering, `finance` for Finance, `people` for HR, `customers` for Sales, and `operations` for IT. A file operation requires the repository to appear in the employee's authorized list and the classification to be at or below their clearance. Permission to read a file and approval to send it externally are represented by different fields.
+## Project Structure
 
-### Common columns in all four activity logs
+```text
+theOutliers/
+├── app.py                   # Flask API + static React dashboard server
+├── requirements.txt         # Pinned Python dependencies
+├── simulator/               # Synthetic telemetry & ground-truth generators
+│   ├── config.py            # Departments, domains, simulation defaults
+│   ├── employees.py         # Staff directory & file catalog
+│   ├── normal_activity.py   # Routine activity & legitimate exceptions
+│   ├── leak_scenarios.py    # 5 Checkpoint 1 data-leak scenarios
+│   ├── email_messages.py    # 5,000+ email generator & 6 phishing scenarios
+│   ├── validation.py        # Strict raw vs evaluation schema checks
+│   └── generate.py          # Checkpoint 1 CLI generator
+├── preprocessing/           # Stage 2 feature engineering & baseline artifacts
+├── detection/               # Checkpoint 1 leak rules, Isolation Forest & SQLite workflow
+├── phishing/                # Checkpoint 2 phishing & impersonation package
+│   ├── email_parser.py      # Safe .eml parser (stdlib email) & manual submission parser
+│   ├── ingestion.py         # Raw email & interaction CSV loader (no ground truth)
+│   ├── features.py          # Domain normalization, IDN/Unicode checks, static URLs & attachments
+│   ├── identity.py          # Directory impersonation & Reply-To analysis
+│   ├── rules.py             # Configurable modular phishing detection rules
+│   ├── classifier.py        # Extensible NLP interface (TF-IDF + Logistic Regression)
+│   ├── scoring.py           # 0-100 risk score (deduplicated signal families) & explanations
+│   ├── correlation.py       # Cross-checkpoint timeline builder (email -> leak)
+│   ├── evaluation.py        # Separate NLP-only & Combined evaluation metrics
+│   └── pipeline.py          # End-to-end orchestration & manual analysis helpers
+├── frontend/                # React + Vite dashboard UI
+│   └── src/
+│       ├── main.jsx         # Navigation, Overview, Unified Investigations & Data Sources
+│       ├── EmailSecurity.jsx# Email Security overview, Suspicious Inbox & Manual/.eml Analyzer
+│       ├── Evaluation.jsx   # Checkpoint 1 & Checkpoint 2 Performance tables
+│       └── LeakCharts.jsx   # Timeline & outbound destination charts
+├── data/
+│   ├── sample/              # Committed demo dataset (10 employees, 120 emails)
+│   ├── baseline/            # Generated normal-only training split (gitignored)
+│   └── raw/ & evaluation/   # Generated default 30-day dataset (gitignored)
+└── tests/
+    ├── test_simulator.py
+    ├── test_preprocessing.py
+    ├── test_detection.py
+    └── test_phishing.py
+```
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `event_id` | UUID | Globally unique event key. |
-| `timestamp` | UTC timestamp text | When the event occurred. |
-| `employee_id` | Text | Reference to `employees.employee_id`. |
-| `session_id` | UUID | Groups activity for one employee and device, from login through logout. |
-| `device_id` | UUID | Device used. Managed devices match the employee's primary device in this simulator. |
+---
 
-### `auth_logs.csv`
+## Detection Methodology
 
-| Additional field | Type | Meaning / values |
-| --- | --- | --- |
-| `action` | Enum | `login` or `logout`. |
-| `outcome` | Enum | `success` or `failure`. Failed login attempts can precede a successful login in the same session. |
-| `device_managed` | Boolean | `True` for the managed device, `False` for an unmanaged device. |
-| `source_zone` | Enum | `office` or `remote`. |
+### Checkpoint 1 — Data Leak Detection (`detection/`)
+1. **Session & Transfer Correlation:** Links authentication events, confidential file reads, and outbound network or email attachments (deduplicating internal mail relays within 90s).
+2. **Behavioral Rules + Isolation Forest:** Flags unapproved confidential sends, unmanaged-device compromises (`2+` prior failed logins), anomalous large transfers (`max(64 MiB, 3 × p99)`), and 3-day recurring exfiltration, scored alongside a 100-tree NumPy Isolation Forest trained on earlier normal-only sessions.
 
-### `file_logs.csv`
+### Checkpoint 2 — Email Security & Cross-Checkpoint Correlation (`phishing/`)
+1. **Identity & Domain Engine (`identity.py`, `features.py`):** Compares `sender_name` and `sender_email` against `employees.csv`, normalizes domains, checks edit-distance lookalikes (`ft0.example`, `fto-corp.example`), Unicode homoglyphs/Punycode (`xn--`), cross-domain `Reply-To` mismatches, and known sender history. Single weak indicators (e.g., an external partner sharing a name or same-domain `Reply-To` alias) do not convict on their own.
+2. **Modular Rule Engine (`rules.py`):** Evaluates 5 signal groups — **Sender Identity**, **Email Content** (credentials, wire/payment urgency, confidential export asks), **Static URLs** (link display-text vs `href` mismatches, IP hosts, `@` obfuscation, redirect query params — never fetched), **Attachment Metadata** (double extensions like `.pdf.exe`, unsafe scripts/executables, macro/HTML types — never executed), and **Simulated Authentication** (`fail`/`softfail` vs `none` treated as `unknown`).
+3. **NLP Classifier (`classifier.py`):** Fits a scikit-learn `TfidfVectorizer` + `LogisticRegression` strictly on `(subject, body)` from a disjoint `train` split (`split="train"` vs `"eval"` template families, excluding `message_id`, `employee_id`, and scenario labels). Designed behind an abstract `EmailTextClassifier` interface for future transformer models.
+4. **Explainable Risk Scoring (`scoring.py`):** Combines deduplicated rule-family contributions (with diminishing returns per family) and the NLP score into a `0–100` investigation priority score (`Low`, `Medium`, `High`, `Critical`), returning plain-English explanations, supporting evidence, and recommended next actions.
+5. **Cross-Checkpoint Correlation (`correlation.py`):** Connects suspicious emails to Checkpoint 1 leaks **only** when `email_interactions.csv` records an interaction (`link_click` / `attachment_open`) by the same employee preceding the leak within the causal window (or sharing the session). Unclicked emails, reversed timestamps, and same-employee coincidences are rejected and never inferred as causal.
 
-| Additional field | Type | Meaning / values |
-| --- | --- | --- |
-| `file_id` | UUID | File key, shared with associated email attachments and network sends. |
-| `repository` | Enum | `shared`, `product`, `finance`, `people`, `customers`, `operations`. |
-| `classification` | Enum | `public`, `internal`, or `confidential`. Immutable for a generated file ID. |
-| `action` | Enum | `read` or `write`. |
-| `outcome` | Enum | `success` for generated file operations. |
-| `file_size_bytes` | Positive integer | Size of the file in bytes. Immutable for a generated file ID. |
+---
 
-### `network_logs.csv`
+## Synthetic Benchmark Results (Default Run)
 
-| Additional field | Type | Meaning / values |
-| --- | --- | --- |
-| `destination_host` | Text | Synthetic destination host at a `.example` domain. |
-| `destination_type` | Enum | `internal` for the corporate domain and its subdomains, `external` otherwise. |
-| `bytes_sent` | Nonnegative integer | Outgoing bytes. File-linked transfers record the full file size. |
-| `bytes_received` | Nonnegative integer | Incoming bytes on this synthetic flow. |
-| `file_id` | Optional UUID | ID of the file sent. Empty for flows without an associated file. |
-| `approval_ref` | Optional UUID | Synthetic approval reference for the operation, when present. |
+Generated using disjoint `train` (`2,000` emails in `data/baseline`) and `eval` (`5,000` emails in `data`, `120` phishing across all 6 scenarios + `4,880` legitimate including hard negatives):
 
-### `email_logs.csv`
+| Evaluator | TP | FP | TN | FN | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **NLP Classifier Alone** (`TF-IDF + LogisticRegression`, threshold `0.5`) | 112 | 0 | 4,880 | 8 | 100.0% | 93.3% | 96.6% |
+| **Combined Email Security Engine** (Identity + Rules + NLP) | 120 | 0 | 4,880 | 0 | 100.0% | 100.0% | 100.0% |
 
-| Additional field | Type | Meaning / values |
-| --- | --- | --- |
-| `recipient_domain` | Text | Recipient's synthetic `.example` domain. |
-| `recipient_type` | Enum | `internal` for `fto.example`, `external` for other domains. |
-| `attachment_file_id` | Optional UUID | Attached file ID. Empty for messages without an attachment. |
-| `attachment_size_bytes` | Nonnegative integer | Attachment size from 0 to 26,214,400 bytes (25 MiB). Zero indicates no attachment. |
-| `approval_ref` | Optional UUID | Synthetic approval reference for an attachment, when present. |
+*Per-category detection (Combined vs NLP-only):* `suspicious_attachment` improved from `65.0%` (`13/20`, NLP-only on neutral wording) to `100.0%` (`20/20`) with metadata rules; `executive_impersonation` improved from `95.0%` (`19/20`) to `100.0%` (`20/20`); all remaining 4 categories (`trusted_domain_impersonation`, `credential_phishing`, `reply_to_mismatch`, `auth_spoofing`) achieved `100.0%`. Cross-checkpoint correlation linked **2** true phishing-to-leak chains while rejecting decoy same-employee coincidences.
 
-### `ground_truth.csv`
+> *Note:* Synthetic metrics measure performance on simulated `.example` datasets and should be validated on authorized enterprise telemetry before production deployment.
 
-One row per linked evidence event. Incident IDs and scenario names live in `evaluation/`. The header is present in normal-only runs.
+---
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `incident_id` | UUID | ID shared by all evidence rows from one simulated case. |
-| `scenario_type` | Enum | One of the five scenario codes below. |
-| `employee_id` | Text | Employee ID associated with the linked event. |
-| `event_id` | UUID | Reference to exactly one event in one of the four logs. |
-| `incident_start` | UTC timestamp text | Inclusive timestamp of the earliest linked event. |
-| `incident_end` | UTC timestamp text | Inclusive timestamp of the latest linked event. |
+## Dashboard & API Reference
 
-## Reconstructing an incident
+### Dashboard Views
+- **Overview (`#overview`):** KPIs for Checkpoint 1 leaks and Checkpoint 2 email security, severity breakdown, peak days, and outbound destinations.
+- **Investigations (`#investigations`):** Unified triage queue across **Data leaks**, **Phishing**, **Impersonation**, and **Cross-category correlated** incidents, with persisted SQLite status/notes/conclusion and JSON report downloads.
+- **Email Security (`#email-security`):** Email security metrics, searchable/sortable suspicious inbox, Q&A investigation breakdown (`Who sent it?`, `Why flagged?`, safe plain-text body, SPF/DKIM/DMARC telemetry, static URLs, attachments, related leak timeline), and **Manual / `.eml` Analyzer**.
+- **Data Sources (`#sources`):** Row counts for all loaded raw CSVs (`employees`, `auth_logs`, `file_logs`, `network_logs`, `email_logs`, `email_messages`, `email_interactions`).
+- **Detection Performance (`#performance`):** Separate evaluation panels for Checkpoint 1 (Data Leak Detection) and Checkpoint 2 (NLP-only vs Combined Email Security + per-scenario rates).
 
-Start with any one incident in the sample evaluation CSV and find its event IDs in the raw logs. Sort the linked rows by timestamp. Join related activity on employee, session and device IDs. Join an attachment or a file-linked transfer to the preceding file read through the file ID in the same session. Compare the read classification and size with the transfer or attachment details. An activity record can also be examined on its own by making these joins with the raw logs.
-
-| Scenario code | Example investigation |
+### Key Flask Endpoints
+| Endpoint | Purpose |
 | --- | --- |
-| `insider_data_leakage` | Find the employee's successful login and verify their clearance and repository access. Follow their confidential file reads to the matching outbound flows and inspect the destination and approval fields. |
-| `account_compromise` | Order the sign-in attempts and look at the failures leading up to a successful unmanaged-device sign-in. Compare the device ID with the employee's assigned one, then follow the session to its file read and transfer. Legitimate sessions can also use unmanaged devices and have failed sign-ins. |
-| `unauthorized_external_email` | Look up the attachment's file ID and verify its classification in the file log. Trace the external recipient and check whether approval was recorded. The internal mail-relay network event uses the same session, file ID, and transfer size as the attachment. |
-| `large_confidential_transfer` | Join the external network flow to the file read and compare sent bytes with the department's ordinary flows. Review the destination and approval together. An authorized backup may transfer a similar amount. |
-| `repeated_suspicious_transfers` | Group related external flows by employee, file and destination, and compare their local dates. Open each of the three sessions to verify its file read and transfer. |
+| `GET /api/datasets`, `GET /api/emails/datasets` | List available dataset runs (`sample`, `default`, `testing`, `fresh`) |
+| `GET /api/overview`, `POST /api/detect` | Checkpoint 1 leak overview & re-run |
+| `GET /api/emails/overview`, `POST /api/emails/detect` | Checkpoint 2 email overview, inbox, & correlations |
+| `GET /api/emails/<message_id>` | Detailed analysis for a single email |
+| `GET /api/emails/impersonations`, `GET /api/emails/correlations` | Impersonation findings & cross-checkpoint correlation chains |
+| `POST /api/emails/analyze` | Analyze pasted email JSON or uploaded `.eml` file (`<= 5 MiB`, stdlib `email`) |
+| `PUT /api/incidents/<id>/investigation`, `PUT /api/emails/<id>/investigation` | Save SQLite investigation status, notes, and conclusion |
+| `GET /api/evaluation`, `GET /api/emails/evaluation` | Independent Checkpoint 1 & Checkpoint 2 evaluation metrics |
 
-The simulator checks globally unique event IDs, known employees, stable device ownership, login and logout order, file permission and size consistency, matching file reads, valid incident windows, and isolation of evaluation fields from the raw CSVs. Training and test runs both include routine activity and examples of overtime, failed sign-ins, approved confidential transfers and authorized backups.
+---
+
+## CSV Data Contracts
+
+<details>
+<summary>Expand full schema specifications for all raw and evaluation CSVs</summary>
+
+All CSVs are UTF-8 with headers, UTC ISO 8601 (`Z`) timestamps (displayed in `UTC+05:30`), integer byte sizes, and strict separation of `evaluation/` labels from `raw/` tables.
+
+### Checkpoint 1 Tables
+- **`raw/employees.csv`**: `employee_id`, `display_name`, `department` (`Engineering|Finance|HR|Sales|IT`), `role`, `email` (`@fto.example`), `primary_device_id`, `work_start_local`, `work_end_local`, `clearance_level` (`public|internal|confidential`), `authorized_repositories`.
+- **`raw/auth_logs.csv`**: `event_id`, `timestamp`, `employee_id`, `session_id`, `device_id`, `action` (`login|logout`), `outcome` (`success|failure`), `device_managed`, `source_zone` (`office|remote`).
+- **`raw/file_logs.csv`**: `event_id`, `timestamp`, `employee_id`, `session_id`, `device_id`, `file_id`, `repository`, `classification`, `action` (`read|write`), `outcome`, `file_size_bytes`.
+- **`raw/network_logs.csv`**: `event_id`, `timestamp`, `employee_id`, `session_id`, `device_id`, `destination_host`, `destination_type`, `bytes_sent`, `bytes_received`, `file_id`, `approval_ref`.
+- **`raw/email_logs.csv`**: `event_id`, `timestamp`, `employee_id`, `session_id`, `device_id`, `recipient_domain`, `recipient_type`, `attachment_file_id`, `attachment_size_bytes`, `approval_ref`.
+- **`evaluation/ground_truth.csv`**: `incident_id`, `scenario_type`, `employee_id`, `event_id`, `incident_start`, `incident_end`.
+
+### Checkpoint 2 Tables
+- **`raw/email_messages.csv`**: `message_id`, `timestamp`, `sender_name`, `sender_email`, `recipient_email`, `employee_id`, `direction` (`internal|inbound|outbound`), `reply_to`, `subject`, `body`, `urls` (JSON list), `attachment_names` (JSON list), `attachment_types` (JSON list), `attachment_sizes` (JSON list), `spf_result`, `dkim_result`, `dmarc_result`.
+- **`raw/email_interactions.csv`**: `interaction_id`, `message_id`, `timestamp`, `employee_id`, `session_id`, `device_id`, `action` (`link_click|attachment_open`), `target_url`, `attachment_name`, `outcome`.
+- **`evaluation/email_ground_truth.csv`**: `email_incident_id`, `message_id`, `scenario_type` (`executive_impersonation|trusted_domain_impersonation|credential_phishing|suspicious_attachment|reply_to_mismatch|auth_spoofing`), `is_phishing`, `employee_id`, `linked_leak_incident_id`, `linked_session_id`, `template_family`.
+
+</details>
+
+---
 
 ## Limitations
 
-The simulator models a single office time zone, one primary managed device per employee, stable permissions, and a fixed synthetic file catalog. Events represent complete application-level actions and transfers. Faker-generated names may happen to resemble real names. Rule coverage depends on file linkage, classification and trustworthy approval data. Matching of email and network copies uses timing and shared fields because the synthetic schema has no message or transfer correlation token. Metrics from synthetic data describe the selected dataset and should be validated on representative authorized records before operational use.
+- All domains use RFC 2606 `.example` domains and synthetic content; no real emails are sent, no remote URLs are fetched, and no executable attachments are generated.
+- Simulated SPF/DKIM/DMARC fields reflect synthetic or parsed header telemetry rather than independent live DNS verification.
+- URL and attachment checks are static metadata analyses only.
+- Cross-checkpoint correlations reflect temporal sequences and recorded interaction evidence to prioritize human review rather than proving automated causality.
