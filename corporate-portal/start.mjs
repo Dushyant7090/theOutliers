@@ -1,8 +1,11 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
+const environment = join(root, '.env');
+if (existsSync(environment)) process.loadEnvFile(environment);
 const apiPort = process.env.PORTAL_API_PORT || '8005';
 const uiPort = process.env.PORTAL_UI_PORT || '5175';
 
@@ -12,7 +15,7 @@ const processes = [
     stdio: 'inherit',
     env: { ...process.env, PORTAL_API_PORT: apiPort },
   }),
-  spawn('npm', ['run', 'dev', '--', '--port', uiPort, '--host', '127.0.0.1'], {
+  spawn('node', ['node_modules/vite/bin/vite.js', '--port', uiPort, '--host', '127.0.0.1', '--strictPort'], {
     cwd: join(root, 'frontend'),
     stdio: 'inherit',
     env: { ...process.env, PORTAL_API_PORT: apiPort, PORTAL_UI_PORT: uiPort },

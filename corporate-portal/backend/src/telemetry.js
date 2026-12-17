@@ -5,7 +5,44 @@ import { dirname, resolve } from 'node:path';
 const MAX_BUFFER = 500;
 const recentEvents = [];
 const logFile = resolve(process.cwd(), process.env.TELEMETRY_LOG_FILE || './logs/telemetry.jsonl');
-const forwardUrl = (process.env.TELEMETRY_FORWARD_URL || '').trim();
+const forwardUrl = (process.env.TELEMETRY_FORWARD_URL || 'http://127.0.0.1:5000/api/events/ingest').trim();
+export const containmentSecret = process.env.CONTAINMENT_SHARED_SECRET || 'fto-local-containment-key';
+const pending = [];
+let forwarding = false;
+
+async function forwardEvents() {
+  if (forwarding) return;
+  forwarding = true;
+  let delay = 250;
+  try {
+    while (pending.length) {
+      try {
+        const response = await fetch(forwardUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-FTO-Containment-Secret': containmentSecret },
+          body: JSON.stringify(pending[0]),
+          signal: AbortSignal.timeout(2500),
+          redirect: 'error',
+        });
+        if (!response.ok) {
+          if (response.status === 400 || response.status === 413 || response.status === 422) {
+            console.error('[telemetry] FTO rejected an event kept in telemetry.jsonl:', pending[0].event_id);
+          } else {
+            throw new Error('FTO returned ' + response.status);
+          }
+        }
+        pending.shift();
+        delay = 250;
+      } catch (error) {
+        if (delay === 250) console.warn('[telemetry] FTO forwarding will retry:', error.message);
+        await new Promise((resume) => setTimeout(resume, delay));
+        delay = Math.min(4000, delay * 2);
+      }
+    }
+  } finally {
+    forwarding = false;
+  }
+}
 
 export function formatIstTimestamp(timeContext = 'business') {
   const now = new Date();
@@ -69,6 +106,7 @@ export function emitTelemetry({
       device_id: ctx.deviceId || user?.primary_device_id || null,
       source_zone: ctx.networkMode === 'external' ? 'remote' : 'office',
       time_context: timeContext,
+      simulated_context: true,
       recorded_at_utc: new Date().toISOString(),
     },
   };
@@ -85,16 +123,8 @@ export function emitTelemetry({
     console.error('[telemetry] failed to write log file:', err.message);
   }
 
-  if (forwardUrl) {
-    fetch(forwardUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(event),
-      signal: AbortSignal.timeout(2500),
-    }).catch((err) => {
-      console.warn('[telemetry] optional forward target unreachable:', err.message);
-    });
-  }
+  pending.push(event);
+  void forwardEvents();
 
   return event;
 }

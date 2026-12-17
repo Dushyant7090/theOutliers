@@ -159,7 +159,7 @@ export default function LoginScreen({ onSuccess }) {
                     className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800"
                   >
                     <option value="office">Corporate Office (Bengaluru · 10.24.8.14)</option>
-                    <option value="external">External / Foreign IP (185.220.101.47)</option>
+                    <option value="external">Simulated External Network (198.51.100.47)</option>
                   </select>
                 </div>
                 <div>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Mail, ScanLine } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Mail, ScanLine, ShieldCheck, Trash2, Upload } from 'lucide-react';
 
 const modes = { paste: 'Paste Email', file: 'Upload Email File', raw: 'Raw Email' };
 const authHelp = {
@@ -83,16 +83,16 @@ function DirectorySettings() {
       setStatus('Trusted identities saved.');
     } catch (failure) { setStatus(failure.message); }
   }
-  return <details className="panel email-panel">
+  return <details className="panel email-panel email-settings">
     <summary>Trusted domains and identities</summary>
-    <p>Optional. Configure domains and known addresses for organization and employee comparisons.</p>
-    {error && <p role="alert">{error}</p>}
+    <p className="email-summary-note">Optional. Configure domains and known addresses for organization and employee comparisons.</p>
+    {error && <p role="alert" className="email-alert">{error}</p>}
     {directory && <form className="email-fields" onSubmit={save}>
-      <label>Trusted domains<textarea name="domains" rows={2} defaultValue={directory.domains.join('\n')} /></label>
-      <label>Known employees · Name = address<textarea name="employees" rows={3}
+      <label>Trusted domains<textarea name="domains" rows={2} placeholder="company.com&#10;partner.org" defaultValue={directory.domains.join('\n')} /></label>
+      <label>Known employees · Name = address<textarea name="employees" rows={3} placeholder="Jane Doe = jane@company.com"
         defaultValue={Object.entries(directory.employees).map(([name, address]) => name + ' = ' + address).join('\n')} /></label>
-      <div><button className="run-button">Save trusted identities</button>
-        {status && <span role="status" className="run-status">{status}</span>}</div>
+      <div className="email-form-footer"><button className="run-button">Save trusted identities</button>
+        {status && <span role="status" className="email-inline-status">{status}</span>}</div>
     </form>}
   </details>;
 }
@@ -212,71 +212,109 @@ export default function EmailSecurity({ Workflow, openRelated }) {
     } catch (failure) { setError(failure.message); }
   }
 
+  const optionalFields = [
+    ['sender_name', 'Sender name', 'e.g. Jane Doe'],
+    ['sender', 'Sender address', 'e.g. sender@company.com'],
+    ['recipient', 'Recipient address', 'e.g. you@company.com'],
+    ['reply_to', 'Reply-To address', 'e.g. reply@domain.com'],
+  ];
+
+  const filteredHistory = history.filter((item) => (!verdict || item.verdict === verdict) &&
+    [item.subject, item.sender, item.category].join(' ').toLowerCase().includes(filter.toLowerCase()));
+
   return <div className="email-workspace">
-    <section className="panel email-panel">
-      <div className="panel-heading">
-        <div>
-          <h2>Analyze an email</h2>
-          <p>Email is analyzed on this machine. Links and attachments are inspected as text and metadata.</p>
-        </div>
-        <span className="panel-icon-badge"><Mail size={16} /></span>
-      </div>
-      {status && <p className="run-status">{status.available ? 'Content model ready · ' + status.backend : status.message}</p>}
-      <div className="segmented email-modes" role="group" aria-label="Email input method">
-        {Object.entries(modes).map(([key, label]) => <button type="button" key={key} disabled={busy}
-          aria-pressed={key === mode} onClick={() => { setMode(key); setError(''); }}>{label}</button>)}
-      </div>
-      <form className="email-fields" onSubmit={submit}>
-        {mode === 'paste' && <>
-          <label>Subject<input name="subject" maxLength={2000} placeholder="Email subject line" /></label>
-          <label>Email body<textarea name="body" rows={6} maxLength={120000} placeholder="Paste email content here..." /></label>
-          <details className="evidence-details"><summary>Optional sender information and headers</summary>
-            <div className="email-fields">{Object.entries({sender_name: 'Sender name', sender: 'Sender address',
-              recipient: 'Recipient address', reply_to: 'Reply-To address'}).map(([name, label]) =>
-                <label key={name}>{label}<input name={name} maxLength={2000} /></label>)}
-              <label>Email headers<textarea name="headers" rows={4} maxLength={32000} /></label></div>
-          </details>
-        </>}
-        {mode === 'file' && <label>Original .eml file<input name="email" type="file" accept=".eml,message/rfc822" required />
-          <small>In your mail app, look for Download message, Save as, or Show original.</small></label>}
-        {mode === 'raw' && <label>Raw email<textarea name="raw" rows={10} required placeholder="Paste raw RFC email headers and body..." />
-          <small>Copy the full message source, including headers and body, from Show original or View source.</small></label>}
-        <label className="email-checkbox"><input type="checkbox" checked={save} onChange={(event) => setSave(event.target.checked)} />
-          Save analysis and subject/sender to local history</label>
-        {save && <label className="email-checkbox"><input type="checkbox" name="save_body" /> Also retain message contents and technical evidence</label>}
-        <button className="run-button" disabled={busy}><ScanLine size={15} /> {busy ? 'Analyzing…' : 'Analyze Email'}</button>
-      </form>
-      {error && <p role="alert">{error}</p>}
-    </section>
-
-    {result && <Result key={result.id + ':' + Boolean(result.message.body)} result={result} Workflow={Workflow} openRelated={openRelated} />}
-
-    <DirectorySettings />
-
-    <section className="panel email-panel">
-      <div className="panel-heading">
-        <div><h2>Saved analyses</h2><p>History of locally stored email checks.</p></div>
-        <span className="count-pill">{history.length}</span>
-      </div>
-      <div className="email-history-filters">
-        <label>Search<input type="search" value={filter} placeholder="Search subject, sender or category" onChange={(event) => setFilter(event.target.value)} /></label>
-        <label>Verdict<select value={verdict} onChange={(event) => setVerdict(event.target.value)}>
-          <option value="">All verdicts</option>{[...new Set(history.map((item) => item.verdict))].map((item) => <option key={item}>{item}</option>)}
-        </select></label>
-      </div>
-      {historyError && <p role="alert">{historyError}</p>}
-      {history.filter((item) => (!verdict || item.verdict === verdict) &&
-        [item.subject, item.sender, item.category].join(' ').toLowerCase().includes(filter.toLowerCase())).map((item) =>
-        <div key={item.id} className="email-history-row">
+    <div className="email-main">
+      <section className="panel email-panel">
+        <div className="panel-heading">
           <div>
-            <button className="text-button" onClick={() => historyAction(item.id, 'GET')}>
-              {item.subject || '(No subject)'} · {item.sender || 'Sender unavailable'}
-            </button>
-            <small>{new Date(item.analyzed_at).toLocaleString()} · {item.verdict} · {item.category} · {item.risk}/100</small>
+            <h2>Analyze an email</h2>
+            <p>Analyzed locally on this machine. Links and attachments are inspected as text and metadata.</p>
           </div>
-          <button className="text-button danger" onClick={() => { if (window.confirm('Delete this saved analysis and its investigation notes?')) historyAction(item.id, 'DELETE'); }}>Delete</button>
-        </div>)}
-      {!history.length && <p>Saved emails will appear here.</p>}
-    </section>
+          <span className="panel-icon-badge"><Mail size={16} /></span>
+        </div>
+        {status && <div className={'email-model-pill ' + (status.available ? 'ready' : 'unavailable')}>
+          {status.available ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+          <span>{status.available ? 'Content model ready · ' + status.backend : status.message}</span>
+        </div>}
+        <div className="segmented email-modes" role="group" aria-label="Email input method">
+          {Object.entries(modes).map(([key, label]) => <button type="button" key={key} disabled={busy}
+            aria-pressed={key === mode} onClick={() => { setMode(key); setError(''); }}>{label}</button>)}
+        </div>
+        <form className="email-fields" onSubmit={submit}>
+          {mode === 'paste' && <>
+            <label>Subject<input type="text" name="subject" maxLength={2000} placeholder="Email subject line" /></label>
+            <label>Email body<textarea name="body" rows={7} maxLength={120000} placeholder="Paste email content here..." /></label>
+            <details className="evidence-details"><summary>Optional sender information and headers</summary>
+              <div className="email-fields">
+                <div className="email-field-grid">
+                  {optionalFields.map(([name, label, placeholder]) =>
+                    <label key={name}>{label}<input type="text" name={name} maxLength={2000} placeholder={placeholder} /></label>)}
+                </div>
+                <label>Email headers<textarea name="headers" rows={4} maxLength={32000} placeholder="Authentication-Results: ...&#10;Received: ..." /></label>
+              </div>
+            </details>
+          </>}
+          {mode === 'file' && <div className="email-dropzone">
+            <label className="email-dropzone-label">
+              <span className="email-dropzone-title"><Upload size={15} /> Original .eml file (up to 2 MiB)</span>
+              <input name="email" type="file" accept=".eml,message/rfc822" required />
+              <small>In your mail app, look for Download message, Save as, or Show original.</small>
+            </label>
+          </div>}
+          {mode === 'raw' && <label>Raw email<textarea name="raw" rows={10} required placeholder="Paste raw RFC email headers and body..." />
+            <small>Copy the full message source, including headers and body, from Show original or View source.</small></label>}
+          <div className="email-form-footer">
+            <div className="email-checkbox-group">
+              <label className="email-checkbox"><input type="checkbox" checked={save} onChange={(event) => setSave(event.target.checked)} />
+                Save analysis and subject/sender to local history</label>
+              {save && <label className="email-checkbox"><input type="checkbox" name="save_body" /> Also retain message contents and technical evidence</label>}
+            </div>
+            <button className="run-button" disabled={busy}><ScanLine size={15} /> {busy ? 'Analyzing…' : 'Analyze Email'}</button>
+          </div>
+        </form>
+        {error && <p role="alert" className="email-alert">{error}</p>}
+      </section>
+
+      {result && <Result key={result.id + ':' + Boolean(result.message.body)} result={result} Workflow={Workflow} openRelated={openRelated} />}
+    </div>
+
+    <aside className="email-aside">
+      <section className="panel email-panel">
+        <div className="panel-heading">
+          <div><h2>Saved analyses</h2><p>History of locally stored email checks.</p></div>
+          <span className="count-pill">{history.length}</span>
+        </div>
+        <div className="email-history-filters">
+          <label>Search<input type="search" value={filter} placeholder="Search subject, sender or category" onChange={(event) => setFilter(event.target.value)} /></label>
+          <label>Verdict<select value={verdict} onChange={(event) => setVerdict(event.target.value)}>
+            <option value="">All verdicts</option>{[...new Set(history.map((item) => item.verdict))].map((item) => <option key={item}>{item}</option>)}
+          </select></label>
+        </div>
+        {historyError && <p role="alert" className="email-alert">{historyError}</p>}
+        <div className="email-history-list">
+          {filteredHistory.map((item) =>
+            <div key={item.id} className="email-history-row">
+              <div className="email-history-meta">
+                <button className="text-button" onClick={() => historyAction(item.id, 'GET')}>
+                  {item.subject || '(No subject)'}
+                </button>
+                <small>{item.sender || 'Sender unavailable'} · {new Date(item.analyzed_at).toLocaleString()}</small>
+                <div className="email-history-tags">
+                  <span className="email-history-verdict">{item.verdict}</span>
+                  <span className="email-history-risk">{item.risk}/100</span>
+                </div>
+              </div>
+              <button className="email-delete-btn" title="Delete saved analysis" aria-label="Delete saved analysis"
+                onClick={() => { if (window.confirm('Delete this saved analysis and its investigation notes?')) historyAction(item.id, 'DELETE'); }}>
+                <Trash2 size={14} />
+              </button>
+            </div>)}
+          {!history.length && <div className="email-empty"><ShieldCheck size={18} /><span>Saved emails will appear here.</span></div>}
+          {history.length > 0 && !filteredHistory.length && <div className="email-empty"><span>No saved analyses match your filter.</span></div>}
+        </div>
+      </section>
+
+      <DirectorySettings />
+    </aside>
   </div>;
 }

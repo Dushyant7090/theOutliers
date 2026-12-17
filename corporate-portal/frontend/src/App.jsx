@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity, ArrowUpRight, Briefcase, Building2, Cpu, Download, Eye, FileSpreadsheet,
   FolderArchive, Landmark, LayoutDashboard, LogOut, Send, Shield, ShieldCheck, Users,
@@ -20,6 +20,8 @@ const NAV_ITEMS = [
 
 export default function App() {
   const [auth, setAuth] = useState(null);
+  const [lockout, setLockout] = useState(null);
+  const revokedToken = useRef(null);
   const [activeModule, setActiveModule] = useState('overview');
   const [overviewData, setOverviewData] = useState(null);
   const [moduleData, setModuleData] = useState(null);
@@ -79,6 +81,49 @@ export default function App() {
     }
   }, [auth?.token]);
 
+  useEffect(() => {
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('northstar-containment') : null;
+    function showLock(detail) {
+      if (auth && detail.employee_id !== auth.user.employee_id) return;
+      if (auth?.token) revokedToken.current = auth.token;
+      setLockout(detail);
+      setAuth(null);
+      setOverviewData(null);
+      setModuleData(null);
+      setRestricted(null);
+      setPreviewDoc(null);
+      setShareDoc(null);
+      setMyEvents([]);
+    }
+    function onLocked(event) {
+      showLock(event.detail);
+      channel?.postMessage(event.detail);
+    }
+    if (channel) channel.onmessage = (event) => {
+      if (auth?.user.employee_id === event.data?.employee_id) showLock(event.data);
+    };
+    window.addEventListener('portal-account-locked', onLocked);
+    let inFlight = false;
+    async function check() {
+      if (!auth?.token || inFlight) return;
+      inFlight = true;
+      try {
+        await portalFetch('/api/auth/session', { token: auth.token, signal: AbortSignal.timeout(1400) });
+      } catch (error) {
+        if (error.status === 401) setAuth(null);
+      } finally {
+        inFlight = false;
+      }
+    }
+    const timer = auth?.token ? setInterval(check, 1500) : null;
+    check();
+    return () => {
+      clearInterval(timer);
+      channel?.close();
+      window.removeEventListener('portal-account-locked', onLocked);
+    };
+  }, [auth]);
+
   async function handleLogin(loginResult) {
     setAuth(loginResult);
   }
@@ -132,6 +177,32 @@ export default function App() {
     }
   }
 
+  if (lockout) {
+    return <main className="min-h-screen grid place-items-center bg-slate-950 p-6 text-white">
+      <section className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-8" role="alert">
+        <Shield className="mb-4 h-8 w-8 text-rose-300" />
+        <h1 className="text-2xl font-semibold">Access Revoked — Session Terminated by Security Operations (FTO)</h1>
+        <p className="mt-4 text-sm text-slate-300">All active sessions for this account have been terminated. Contact Security Operations to restore access.</p>
+        <dl className="mt-5 space-y-3 text-sm">
+          <div><dt className="text-slate-400">Alert ID</dt><dd className="break-all">{lockout.alert_id || 'Unavailable'}</dd></div>
+          <div><dt className="text-slate-400">Reason</dt><dd>{lockout.reason || lockout.message}</dd></div>
+          <div><dt className="text-slate-400">Terminated</dt><dd>{lockout.terminated_at ? new Date(lockout.terminated_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : 'Unavailable'}</dd></div>
+        </dl>
+        <button type="button" className="mt-6 rounded-lg border border-slate-700 px-4 py-2 text-sm"
+          onClick={async () => {
+            if (revokedToken.current) {
+              try {
+                await portalFetch('/api/auth/session', { token: revokedToken.current, notifyLocked: false });
+              } catch (error) {
+                if (error.status !== 401 && error.payload?.locked !== false) return;
+              }
+            }
+            revokedToken.current = null;
+            setLockout(null);
+          }}>Return to sign-in after access is restored</button>
+      </section>
+    </main>;
+  }
   if (!auth) {
     return <LoginScreen onSuccess={handleLogin} />;
   }

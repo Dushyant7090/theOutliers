@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, CircleHelp,
   Database, Fingerprint, FolderLock, GitFork, Globe2, HardDrive, LayoutGrid,
-  Layers, Mail, Play, Shield, Users,
+  Layers, Mail, Play, Radio, Shield, Users,
 } from 'lucide-react';
 import LeakCharts from './LeakCharts';
-import Evaluation from './Evaluation';
 import EmailSecurity, { EmailEvaluation } from './EmailSecurity';
+import Evaluation from './Evaluation';
+import LiveAccess, { LiveInvestigations, LiveToasts, useLivePortal } from './LiveAccess';
 import { bytes, dayLabel, number } from './format';
 import './styles.css';
 
@@ -30,7 +31,8 @@ const datasetNames = {
   network_logs: 'Network traffic', email_logs: 'Email activity',
 };
 const times = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
-const sections = { overview: 'Security overview', investigations: 'Investigations', email: 'Email Security', sources: 'Data Sources', performance: 'Detection Performance' };
+const sections = { overview: 'Security overview', live: 'Live Access Monitor', investigations: 'Investigations',
+  email: 'Email Security', sources: 'Data Sources', performance: 'Detection Performance' };
 const levels = ['Critical', 'High', 'Medium', 'Low'];
 const currentSection = () => Object.hasOwn(sections, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const timeLabel = (value) => times.format(new Date(value));
@@ -259,6 +261,10 @@ function App() {
   const [running, setRunning] = useState(false);
   const pendingRelated = useRef(null);
   const isEmail = section === 'email';
+  const isLive = section === 'live';
+  const skipSynthetic = isEmail || isLive;
+  const live = useLivePortal();
+  const [focusedAlert, setFocusedAlert] = useState(null);
 
   useEffect(() => {
     const sync = () => { setSection(currentSection()); window.scrollTo({ top: 0, behavior: 'instant' }); };
@@ -276,7 +282,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!dataset || isEmail) return;
+    if (!dataset || skipSynthetic) return;
     const abort = new AbortController();
     setOverview(null);
     setSelected(null);
@@ -288,7 +294,7 @@ function App() {
       setSelected(data.incidents.some((incident) => incident.id === linked) ? linked : data.incidents[0]?.id || null);
     }).catch((failure) => { if (!abort.signal.aborted) setError(failure.message); });
     return () => abort.abort();
-  }, [dataset, attempt, isEmail]);
+  }, [dataset, attempt, skipSynthetic]);
 
   useEffect(() => {
     if (section !== 'investigations' || !selected || !overview) return;
@@ -339,6 +345,7 @@ function App() {
 
   const navItems = [
     { key: 'overview', href: '#overview', label: 'Overview', icon: LayoutGrid, active: section === 'overview' },
+    { key: 'live', href: '#live', label: 'Live Access Monitor', icon: Radio, active: isLive, badge: live.state?.counts.active ?? 0 },
     { key: 'investigations', href: '#investigations', label: 'Investigations', icon: GitFork, active: section === 'investigations', badge: incidentCount },
     { key: 'email', href: '#email', label: 'Email Security', icon: Mail, active: isEmail },
     { key: 'sources', href: '#sources', label: 'Data Sources', icon: Database, active: section === 'sources' },
@@ -354,8 +361,9 @@ function App() {
         {navItems.map(({ key, href, label, icon: Icon, active, badge }) => (
           <a key={key} href={href} aria-current={active ? 'location' : undefined}
             onClick={() => key === 'overview' && setSection('overview')}>
-            <span><Icon size={16} strokeWidth={1.8} /> {label}</span>
-            {badge != null && <span className="nav-badge">{badge}</span>}
+            <span><Icon size={16} strokeWidth={1.8} /> {label}
+              {key === 'live' && <span className={'live-dot' + (live.state?.connected && !live.offline ? ' connected' : '')} aria-hidden="true" />}</span>
+            {badge != null && <span className={'nav-badge' + (key === 'live' && badge > 0 ? ' live-badge' : '')}>{badge}</span>}
           </a>
         ))}
       </nav>
@@ -365,15 +373,16 @@ function App() {
 
     <main>
       <div className="content">
-        <header className="page-heading"><div><h1>{sections[section]}</h1><p>{isEmail ? 'Review a real email for phishing and impersonation indicators.' : 'Simulated corporate activity'}</p></div>
-          {!isEmail && <div className="workspace-actions">
+        <header className="page-heading"><div><h1>{sections[section]}</h1><p>{isEmail ? 'Review a real email for phishing and impersonation indicators.' : isLive ? 'Northstar Enterprise access and response' : 'Simulated corporate activity'}</p></div>
+          {!skipSynthetic && <div className="workspace-actions">
             <label>Dataset<select value={dataset} disabled={running || !datasets.length} onChange={(event) => setDataset(event.target.value)}>
               {datasets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select></label>
             <button className="run-button" disabled={!dataset || running || (!overview && !error)} onClick={rerun}><Play size={13} />{running ? 'Running detection…' : 'Run Detection'}</button>
           </div>}
         </header>
-        {isEmail ? <EmailSecurity Workflow={Workflow} openRelated={openRelated} /> : <>
+        {isEmail ? <EmailSecurity Workflow={Workflow} openRelated={openRelated} /> : isLive
+          ? <LiveAccess live={live} focusedAlert={focusedAlert} /> : <>
         {error && <div className="panel placeholder" role="alert">{error} {dataset && <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}</div>}
         {running && <p className="run-status" role="status">Analyzing raw activity and rebuilding incident evidence…</p>}
         {!overview ? (!error && <div className="panel placeholder" role="status">Analyzing the selected dataset…</div>)
@@ -401,8 +410,7 @@ function App() {
               selected={selected} onSelect={setSelected} initialFilters={drilldown} />
             <IncidentFlow key={selected} detail={detail?.id === selected ? detail : null} dataset={overview.dataset} loading={Boolean(selected && loading)} error={selected ? detailError : ''}
               onRetry={() => setDetailAttempt(detailAttempt + 1)} />
-          </div> : section === 'sources' ?
-            <section className="panel dataset" id="dataset">
+          </div> : section === 'sources' ? <section className="panel dataset" id="dataset">
               <div className="panel-heading"><div><h2>Dataset</h2><p>CSV records in the selected synthetic dataset</p></div><span className="panel-icon-badge"><Database size={16} /></span></div>
               <div className="dataset-counts">
                 {Object.entries(datasetNames).map(([name, label]) => <div key={name}><span>{label}<small>{name}.csv</small></span><strong>{number.format(overview.counts[name])}</strong></div>)}
@@ -410,10 +418,12 @@ function App() {
               <div className="dataset-note"><CircleHelp size={15} /> Detection uses the five raw CSVs. Dates and times are shown in UTC+05:30.</div>
             </section>
           : <><h2 className="section-link">Checkpoint 1 · Data Leak Detection</h2><Evaluation key={overview.dataset} run={overview} fetchData={fetchData} /></>}
+        {section === 'investigations' && <LiveInvestigations cases={live.state?.investigations} />}
         {section === 'performance' && <EmailEvaluation />}
         </>}
       </div>
     </main>
+    <LiveToasts notices={live.notices} dismiss={live.dismiss} inspect={setFocusedAlert} />
   </div>;
 }
 

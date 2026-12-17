@@ -13,6 +13,7 @@ from detection.pipeline import DetectionRun, run_detection
 from detection.preprocess import RAW_TABLES, load_activity, preprocess
 from detection.rules import load_settings
 from email_security.api import register as register_email
+from live_portal import register_live
 from simulator.config import SimulationConfig
 from simulator.generate import generate
 from simulator.validation import csv_path
@@ -176,4 +177,5 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None, emai
                 "event_id": event.id, "basis": "A configured activity observation references these exact email bytes and this evidence event."}
 
     register_email(app, email_dir or Path(os.environ.get("FTO_EMAIL_DIR", default / "email")), workflow, related_lookup)
+    register_live(app, [default / "raw" / "employees.csv", default / "sample" / "raw" / "employees.csv"])
     return app

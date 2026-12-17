@@ -1,0 +1,441 @@
+"""Local portal telemetry triage and containment, isolated from benchmark scans."""
+
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import csv
+from datetime import UTC, datetime, time, timedelta
+from hmac import compare_digest
+from ipaddress import ip_address, ip_network
+import json
+import os
+from threading import Lock, RLock
+from urllib.error import URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from uuid import UUID, uuid4
+
+from flask import Blueprint, jsonify, request
+
+from simulator.config import OFFICE_TZ
+
+
+FIELDS = frozenset("""
+event_id timestamp source employee_id employee_name email department role session_id
+event_type action resource resource_department classification status device_managed
+ip_address location bytes_transferred external_destination metadata
+""".split())
+OFFICE_NETWORK = ip_network("10.24.8.0/24")
+AUTH_FAILURE_WINDOW = timedelta(minutes=5)
+PRE_AUTH = {"auth_login_attempt", "auth_login_failed"}
+CONTROL_EVENTS = {"session_terminated_account_locked", "account_unlocked", "blocked_login_locked_account", "blocked_session_request"}
+ACTIVE = {"open", "escalated", "contained"}
+
+
+def now():
+    return datetime.now(UTC).isoformat()
+
+
+def instant(value):
+    result = datetime.fromisoformat(value)
+    if result.tzinfo is None:
+        raise ValueError("Portal timestamps require an explicit timezone.")
+    return result
+
+
+def checked_event(payload):
+    if not isinstance(payload, dict) or set(payload) != FIELDS or payload["source"] != "corporate_portal":
+        raise ValueError("Expected the corporate portal's 21-field event.")
+    nontext = {"metadata", "external_destination", "bytes_transferred", "device_managed"}
+    if any(not isinstance(payload[key], str) or len(payload[key]) > 4096 for key in FIELDS - nontext):
+        raise ValueError("Portal event text fields are invalid.")
+    if (type(payload["device_managed"]) is not bool or type(payload["bytes_transferred"]) is not int
+            or payload["bytes_transferred"] < 0 or not isinstance(payload["metadata"], dict)
+            or (payload["external_destination"] is not None and
+                (not isinstance(payload["external_destination"], str) or len(payload["external_destination"]) > 2048))
+            or not payload["employee_id"] or not payload["session_id"] or not payload["event_type"]):
+        raise ValueError("Portal event metadata, context or identifiers are invalid.")
+    UUID(payload["event_id"])
+    ip_address(payload["ip_address"])
+    stamp = instant(payload["timestamp"])
+    recorded = payload["metadata"].get("recorded_at_utc")
+    if recorded is not None:
+        if not isinstance(recorded, str):
+            raise ValueError("recorded_at_utc must be a timestamp.")
+        stamp = instant(recorded)
+    return stamp.astimezone(UTC)
+
+
+def employee_directory(paths):
+    employees = {}
+    for path in paths:
+        if path.is_file():
+            with path.open(encoding="utf-8-sig", newline="") as stream:
+                for row in csv.DictReader(stream):
+                    employees.setdefault(row["employee_id"], row)
+    return employees
+
+
+class PortalUnavailable(Exception):
+    pass
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+class PortalControl:
+    def __init__(self, secret):
+        self.secret = secret
+        self.opener = build_opener(ProxyHandler({}), NoRedirect())
+
+    def call(self, action, body=None):
+        headers = {"X-FTO-Containment-Secret": self.secret}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        url = "http://127.0.0.1:8005/api/internal/containment/" + action
+        try:
+            with self.opener.open(Request(url, json.dumps(body).encode() if body is not None else None,
+                                          headers=headers), timeout=1.5 if body is not None else .45) as response:
+                result = json.load(response)
+            if not isinstance(result, dict):
+                raise ValueError("Unexpected response")
+            return result
+        except (OSError, URLError, ValueError) as error:
+            raise PortalUnavailable("Northstar did not confirm the containment request.") from error
+
+
+class LiveMonitor:
+    def __init__(self, directory, portal):
+        self.directory = directory
+        self.portal = portal
+        self.lock = RLock()
+        self.control_lock = Lock()
+        self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fto-containment")
+        self.auto_contain = True
+        self.seen = set()
+        self.events = deque(maxlen=1000)
+        self.sessions = {}
+        self.alerts = {}
+        self.investigations = {}
+        self.actions = []
+        self.failures = defaultdict(deque)
+        self.locked = {}
+        self.pending = {}
+        self.total = 0
+        self.reset_at = None
+
+    def outside_hours(self, event, observed, profile):
+        metadata = event["metadata"]
+        if metadata.get("simulated_context") is True:
+            return metadata.get("time_context") == "off_hours"
+        if profile and profile.get("work_start_local") and profile.get("work_end_local"):
+            start, end = (time.fromisoformat(profile[key]) for key in ("work_start_local", "work_end_local"))
+            current = observed.astimezone(OFFICE_TZ).time()
+            return not (start <= current < end if start <= end else current >= start or current < end)
+        return False
+
+    def ingest(self, event):
+        observed = checked_event(event)
+        with self.lock:
+            if event["event_id"] in self.seen or (self.reset_at and observed < self.reset_at):
+                return None, True
+            self.seen.add(event["event_id"])
+            self.total += 1
+            employee = event["employee_id"]
+            kind = event["event_type"]
+            key = employee, event["session_id"]
+            state = None
+            if kind not in CONTROL_EVENTS and employee != "UNKNOWN" and event["session_id"] != "sess_unauthenticated":
+                state = self.sessions.setdefault(key, {"risk": 0, "context": set(), "rules": {}, "timeline": deque(maxlen=50),
+                                                       "alert": None, "closed": False})
+            was = state["risk"] if state else 0
+            forced = False
+            if state and not state["closed"]:
+                forced = self.triage(event, observed, state, was)
+            risk = state["risk"] if state else 0
+            item = dict(event, sequence=self.total, observed_at=observed.isoformat(), risk_delta=risk - was, risk=risk,
+                        severity="Critical" if forced or risk >= 80 else "High" if risk >= 45 else "Medium" if risk >= 36 else "Low")
+            self.events.append(item)
+            if state:
+                state["timeline"].append(item)
+                if kind == "auth_logout":
+                    state["closed"] = True
+                if not state["closed"] and kind not in PRE_AUTH and (risk >= 45 or forced):
+                    alert = self.update_alert(event, state, item)
+                    if (alert["severity"] == "Critical" and self.auto_contain and employee not in self.locked
+                            and employee not in self.pending and alert["status"] in {"open", "escalated"}):
+                        self.pending[employee] = alert["id"]
+                        self.executor.submit(self.automatic, employee, alert["id"])
+            return self.total, False
+
+    def triage(self, event, observed, state, previous):
+        employee = event["employee_id"]
+        kind, status = event["event_type"], event["status"]
+        profile = self.directory.get(employee)
+        department = profile["department"] if profile and profile.get("email", "").casefold() == event["email"].casefold() else event["department"]
+        profile = profile if profile and profile.get("email", "").casefold() == event["email"].casefold() else None
+
+        def hit(code, points, why, tags, *, repeat=False, associated=()):
+            rule = state["rules"].get(code)
+            if rule and not repeat:
+                return
+            if not rule:
+                rule = state["rules"][code] = {"id": code, "points": points, "reason": why, "tags": tags,
+                                               "hits": 0, "evidence_ids": []}
+            rule["hits"] += 1
+            rule["evidence_ids"] = list(dict.fromkeys((*rule["evidence_ids"], *associated, event["event_id"])))[-50:]
+            state["risk"] = min(100, state["risk"] + points)
+
+        failures = self.failures[employee]
+        while failures and observed - failures[0][0] > AUTH_FAILURE_WINDOW:
+            failures.popleft()
+        if kind == "auth_login_failed":
+            failures.append((observed, event["event_id"]))
+            if len(failures) >= 3:
+                hit("auth_failures", 30, "At least three login failures were recorded within five minutes.", ["T1110"],
+                    associated=[event_id for _, event_id in failures])
+            return False
+        if kind in PRE_AUTH:
+            return False
+        if not event["device_managed"]:
+            state["context"].add("Unmanaged device")
+            hit("unmanaged", 25, "The portal reported an unmanaged device.", ["T1078"])
+        if ip_address(event["ip_address"]) not in OFFICE_NETWORK:
+            state["context"].add("External IP")
+            hit("external_ip", 25, "The IP address is outside the Bengaluru office network.", ["T1078"])
+        if self.outside_hours(event, observed, profile):
+            state["context"].add("Off-hours")
+            hit("off_hours", 20, "Portal access occurred outside the account's expected hours.", ["T1078"])
+        if kind == "auth_login_success" and failures:
+            hit("auth_failures", 30, "A successful sign-in followed recent failed attempts for the same account.", ["T1110"],
+                associated=[event_id for _, event_id in failures])
+            failures.clear()
+        contextual = max(previous, state["risk"]) >= 35
+        sensitive = event["classification"].upper() in {"CONFIDENTIAL", "RESTRICTED"}
+        target = event["resource_department"]
+        if kind == "unauthorized_access_attempt" and status == "blocked" and target not in {department, "Shared"}:
+            hit("cross_department", 40, f"The portal blocked access from {department} to a restricted {target} resource.",
+                ["T1087", "T1530"], repeat=True)
+        escalation = kind == "privilege_escalation_attempt"
+        if escalation:
+            hit("privilege_escalation", 55, "The portal blocked a privilege or IAM operation for this account.",
+                ["T1548", "T1098"], repeat=True)
+        share = (kind == "external_transfer_attempt" and bool(event["external_destination"])
+                 and (status == "blocked" or not event["metadata"].get("approval_ref")))
+        if share:
+            hit("external_share", 50, "An external transfer was attempted without recorded approval.", ["T1048"], repeat=True)
+        transfer = kind in {"bulk_export", "document_downloaded"} and status == "success" and sensitive and contextual
+        if transfer:
+            hit("sensitive_collection", 45, "A confidential or restricted download/export followed anomalous session activity.",
+                ["T1530"], repeat=True)
+        return escalation or (contextual and sensitive and (share or kind == "bulk_export" and status == "success"))
+
+    def update_alert(self, event, state, item):
+        employee = event["employee_id"]
+        alert = self.alerts.get(state["alert"])
+        if not alert:
+            identifier = str(uuid4())
+            state["alert"] = identifier
+            alert = self.alerts[identifier] = {
+                "id": identifier, "employee_id": employee, "employee_name": event["employee_name"],
+                "department": event["department"], "session_id": event["session_id"], "status": "open",
+                "containment": "Monitoring", "terminated_sessions_count": 0, "created_at": now(),
+            }
+        severity = "Critical" if item["severity"] == "Critical" or alert.get("severity") == "Critical" else "High"
+        alert.update(risk=state["risk"], severity=severity, context=sorted(state["context"]),
+                     rules=deepcopy(list(state["rules"].values())), timeline=list(state["timeline"]), updated_at=now())
+        if alert["id"] in self.investigations:
+            self.investigations[alert["id"]].update(deepcopy(alert))
+        return alert
+
+    def automatic(self, employee, alert_id):
+        try:
+            self.contain(employee, alert_id, True)
+        except (PortalUnavailable, ValueError):
+            pass
+
+    def contain(self, employee, alert_id=None, automatic=False):
+        with self.control_lock:
+            with self.lock:
+                try:
+                    if automatic and (not self.auto_contain or self.pending.get(employee) != alert_id):
+                        if self.pending.get(employee) == alert_id:
+                            self.pending.pop(employee, None)
+                        return None
+                    candidates = [alert for alert in self.alerts.values()
+                                  if alert["employee_id"] == employee and alert["status"] in ACTIVE]
+                    chosen = (self.alerts.get(alert_id) if alert_id
+                              else max(candidates, key=lambda alert: (alert["risk"], alert["updated_at"]), default=None))
+                    if not chosen or chosen not in candidates:
+                        raise ValueError("No eligible live alert for this employee.")
+                    if employee in self.locked:
+                        return deepcopy(self.locked[employee])
+                    actor = "FTO Auto-Containment" if automatic else "FTO Analyst"
+                    body = {"employee_id": employee, "session_id": chosen["session_id"], "alert_id": chosen["id"],
+                            "reason": chosen["rules"][-1]["reason"], "locked_by": actor, "revoke_all_sessions": True}
+                except Exception:
+                    if automatic:
+                        self.pending.pop(employee, None)
+                    raise
+            try:
+                result = self.portal.call("lock", body)
+                count = result.get("terminated_sessions_count")
+                terminated_ids = result.get("terminated_session_ids")
+                if (result.get("locked") is not True or type(count) is not int or count < 0
+                        or not isinstance(terminated_ids, list) or len(terminated_ids) != count):
+                    raise PortalUnavailable("Northstar did not confirm full session revocation.")
+                with self.lock:
+                    action = dict(result, action="lock", recorded_at=now(), employee_id=employee)
+                    self.locked[employee] = action
+                    self.actions.append(action)
+                    for key, state in self.sessions.items():
+                        if key[0] == employee:
+                            state["closed"] = True
+                    for alert in self.alerts.values():
+                        if alert["employee_id"] != employee or alert["status"] not in ACTIVE:
+                            continue
+                        alert.update(status="contained", containment="Auto-contained" if automatic else "Manually locked",
+                                     terminated_sessions_count=count, containment_error=None)
+                        if alert["id"] in self.investigations:
+                            self.investigations[alert["id"]].update(deepcopy(alert))
+                    return deepcopy(action)
+            except PortalUnavailable as error:
+                with self.lock:
+                    chosen["containment_error"] = str(error)
+                    self.actions.append({"action": "lock_failed", "employee_id": employee,
+                                         "alert_id": chosen["id"], "recorded_at": now()})
+                raise
+            finally:
+                with self.lock:
+                    self.pending.pop(employee, None)
+
+    def restore(self, employee):
+        if self.portal.call("unlock", {"employee_id": employee}).get("unlocked") is not True:
+            raise PortalUnavailable("Northstar did not confirm that the account was unlocked.")
+        with self.lock:
+            self.locked.pop(employee, None)
+            self.pending.pop(employee, None)
+            for alert in self.alerts.values():
+                if alert["employee_id"] == employee and alert["status"] in ACTIVE:
+                    alert.update(status="dismissed", containment="Restored", containment_error=None)
+                    if alert["id"] in self.investigations:
+                        self.investigations[alert["id"]].update(deepcopy(alert))
+            self.actions.append({"action": "unlock", "employee_id": employee, "recorded_at": now()})
+
+    def reset(self):
+        with self.control_lock:
+            with self.lock:
+                employees = list(self.locked)
+                self.pending.clear()
+            for employee in employees:
+                self.restore(employee)
+            with self.lock:
+                self.reset_at = datetime.now(UTC)
+                self.seen.clear()
+                self.events.clear()
+                self.sessions.clear()
+                self.alerts.clear()
+                self.investigations.clear()
+                self.actions.clear()
+                self.failures.clear()
+                self.total = 0
+
+    def snapshot(self, connected):
+        with self.lock:
+            alerts = sorted(self.alerts.values(), key=lambda item: (item["status"] in ACTIVE, item["updated_at"]), reverse=True)
+            return deepcopy({
+                "connected": connected, "auto_contain_critical": self.auto_contain,
+                "events": list(reversed(self.events))[:200], "alerts": alerts, "investigations": list(self.investigations.values()),
+                "actions": self.actions[-50:],
+                "counts": {"events": self.total, "shortlisted": sum(bool(state["alert"]) for state in self.sessions.values()),
+                           "active": sum(alert["status"] in ACTIVE for alert in alerts), "locked": len(self.locked),
+                           "terminated": sum(action.get("terminated_sessions_count", 0) for action in self.actions if action["action"] == "lock")},
+            })
+
+
+def register_live(app, directory_paths, portal=None):
+    secret = os.environ.get("CONTAINMENT_SHARED_SECRET") or "fto-local-containment-key"
+    monitor = LiveMonitor(employee_directory(directory_paths), portal or PortalControl(secret))
+    api = Blueprint("live_portal", __name__)
+
+    @api.before_request
+    def local_only():
+        origin = request.headers.get("Origin")
+        host = urlsplit(request.host_url).hostname
+        if (request.remote_addr not in {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+                or host not in {"localhost", "127.0.0.1", "::1"}
+                or (origin and origin.rstrip("/") != request.host_url.rstrip("/"))):
+            return jsonify(error="Live containment is available only from the local FTO interface."), 403
+        if request.method == "POST":
+            request.max_content_length = 65_536
+            if not request.is_json:
+                return jsonify(error="Send a JSON object."), 415
+
+    @api.after_request
+    def noncacheable(response):
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @api.errorhandler(PortalUnavailable)
+    def unreachable(error):
+        return jsonify(error=str(error)), 502
+
+    @api.post("/api/events/ingest")
+    def ingest():
+        if not compare_digest(request.headers.get("X-FTO-Containment-Secret", "").encode(), secret.encode()):
+            return jsonify(error="Portal telemetry authentication required."), 401
+        sequence, duplicate = monitor.ingest(request.get_json(silent=True))
+        return jsonify(accepted=True, sequence=sequence, duplicate_or_stale=duplicate), 200 if duplicate else 202
+
+    @api.get("/api/live/state")
+    def state():
+        try:
+            connected = isinstance(monitor.portal.call("status").get("active_sessions"), list)
+        except PortalUnavailable:
+            connected = False
+        return jsonify(monitor.snapshot(connected))
+
+    @api.post("/api/live/settings")
+    def settings():
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or type(data.get("auto_contain_critical")) is not bool:
+            raise ValueError("auto_contain_critical must be true or false.")
+        with monitor.lock:
+            monitor.auto_contain = data["auto_contain_critical"]
+        return jsonify(auto_contain_critical=monitor.auto_contain)
+
+    @api.post("/api/live/contain/<employee>")
+    def contain(employee):
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict) or (payload.get("alert_id") is not None and not isinstance(payload["alert_id"], str)):
+            raise ValueError("Provide a JSON object with an optional alert_id.")
+        return jsonify(monitor.contain(employee, payload.get("alert_id")))
+
+    @api.post("/api/live/unlock/<employee>")
+    def unlock(employee):
+        with monitor.control_lock:
+            with monitor.lock:
+                if employee not in monitor.locked:
+                    return jsonify(error="No FTO lock to restore for this account."), 404
+            monitor.restore(employee)
+        return jsonify(restored=True)
+
+    @api.post("/api/live/escalate/<alert_id>")
+    def escalate(alert_id):
+        with monitor.lock:
+            alert = monitor.alerts.get(alert_id)
+            if not alert:
+                return jsonify(error="Live alert not found."), 404
+            alert.update(status="escalated" if alert["status"] == "open" else alert["status"])
+            incident = monitor.investigations.setdefault(alert_id, dict(deepcopy(alert), source="Live Portal",
+                                                                        investigation_id=str(uuid4()), escalated_at=now()))
+            return jsonify(incident)
+
+    @api.post("/api/live/reset")
+    def reset():
+        monitor.reset()
+        return jsonify(reset=True)
+
+    app.register_blueprint(api)

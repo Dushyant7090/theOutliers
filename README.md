@@ -2,6 +2,12 @@
 
 FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard shows activity, detected incidents, and an optional evaluation against the simulator's reference labels. The generator and detector also run from Python without starting Flask.
 
+### Live Access Monitor
+
+The local Northstar Corporate Portal forwards its 21-field telemetry to FTO on port 5000 while keeping its JSONL log. High alerts start at 45 points and Critical alerts start at 80 points or an explicit policy trigger. The monitor shows observed context, supporting events, risk contributions and the related ATT&CK references. The tags are analyst context for simulated portal behavior. [MITRE ATT&CK](https://attack.mitre.org/)
+
+Critical alerts automatically lock the portal account by default. The portal revokes every token for the account and enforces HTTP 423 across protected routes. Analysts can toggle automatic containment, lock or unlock an account, and escalate a live alert into Investigations. Live cases and audit entries have a separate in-memory store. Checkpoint 1 and 2 validation use their original datasets and labels. See [portal setup and verification](corporate-portal/README.md#run-the-integrated-demo).
+
 ## Checkpoint 2 · Email Security
 
 Open **Email Security** to submit a real email. **Paste Email** accepts the subject and body, with optional sender, recipient, Reply-To and headers. **Upload Email File** accepts an original `.eml` export. **Raw Email** accepts the full message source. In your mail client, look for **Show original**, **View source**, **Download message**, or **Save as**. The email analyzer operates independently of the corporate activity simulator.
