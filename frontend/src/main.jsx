@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Activity, ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, CircleHelp,
-  Database, Fingerprint, FolderLock, GitFork, Globe2, HardDrive, LayoutDashboard,
-  Layers3, Mail, Play, ShieldAlert, Users,
+  Activity, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, CircleHelp,
+  Database, Fingerprint, FolderLock, GitFork, Globe2, HardDrive, LayoutGrid,
+  Layers, Mail, Play, Shield, Users,
 } from 'lucide-react';
 import LeakCharts from './LeakCharts';
 import Evaluation from './Evaluation';
@@ -48,15 +48,19 @@ async function fetchData(path, signal, method = 'GET', payload) {
 
 function Brand() {
   return <a className="brand" href="#overview" aria-label="FTO overview">
-    <span className="brand-icon"><Layers3 size={21} strokeWidth={1.8} /></span>
+    <span className="brand-icon"><Layers size={18} strokeWidth={2} /></span>
     <span><strong>FTO<span className="brand-dot">.</span></strong><small>Finding the Outlier</small></span>
   </a>;
 }
 
-function Metric({ label, value, subtitle, icon: Icon, tone }) {
+function Metric({ label, value, subtitle, icon: Icon }) {
   return <article className="metric">
-    <span className={'metric-icon ' + tone}><Icon size={18} /></span>
-    <div><h2>{label}</h2><strong>{value}</strong><p>{subtitle}</p></div>
+    <div className="metric-top">
+      <h2>{label}</h2>
+      <span className="metric-icon"><Icon size={15} strokeWidth={1.8} /></span>
+    </div>
+    <strong>{value}</strong>
+    <p>{subtitle}</p>
   </article>;
 }
 
@@ -91,19 +95,19 @@ function IncidentQueue({ incidents, selected, onSelect, initialFilters }) {
         <option value="">All types</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select></label>
       <label>Severity<select value={filters.severity} onChange={(event) => changeFilter('severity', event.target.value)}>
-        <option value="">All levels</option>{['Critical', 'High', 'Medium', 'Low'].map((level) => <option key={level}>{level}</option>)}
+        <option value="">All levels</option>{levels.map((level) => <option key={level}>{level}</option>)}
       </select></label>
+      <label>Date<input type="date" value={filters.date} onChange={(event) => changeFilter('date', event.target.value)} /></label>
       <label>Department<select value={filters.department} onChange={(event) => changeFilter('department', event.target.value)}>
         <option value="">All departments</option>{departments.map((department) => <option key={department}>{department}</option>)}
       </select></label>
-      <label>Date<input type="date" value={filters.date} onChange={(event) => changeFilter('date', event.target.value)} /></label>
     </div>
     <div className="case-list">
       {visible.length === 0 && <p className="empty-queue">{incidents.length ? 'No incidents match these filters.' : 'No incidents detected in this dataset.'}</p>}
       {visible.map((item) => {
-        const Icon = scenarioIcons[item.scenario] || ShieldAlert;
+        const Icon = scenarioIcons[item.scenario] || Shield;
         return <button className="case" key={item.id} aria-pressed={selected === item.id} onClick={() => onSelect(item.id)}>
-          <span className="case-icon"><Icon size={17} /></span>
+          <span className="case-icon"><Icon size={16} /></span>
           <span className="case-copy"><strong>{item.employee.display_name} · {item.title}</strong>
             <small>{item.employee.department} · {dayLabel(item.start)} – {dayLabel(item.end)} · {bytes(item.bytes)}</small>
             <small className="case-reason">{item.reasons[0]}</small></span>
@@ -150,7 +154,9 @@ function Workflow({ detail, dataset, endpoint }) {
       {['Open', 'Investigating', 'Resolved', 'False alarm'].map((status) => <option key={status}>{status}</option>)}
     </select></label>
     {['notes', 'conclusion'].map((key) => <label key={key}>{key === 'notes' ? 'Notes' : 'Conclusion'}
-      <textarea rows={3} maxLength={12000} value={form[key]} disabled={saving} onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
+      <textarea rows={3} maxLength={12000} value={form[key]} disabled={saving}
+        placeholder={key === 'notes' ? 'Add analyst observations or corroborating context...' : 'Document final determination and remediation...'}
+        onChange={(event) => setForm({ ...form, [key]: event.target.value })} />
     </label>)}
     <div><button className="run-button" disabled={saving}>{saving ? 'Saving…' : 'Save investigation'}</button>
       <a className="report-link" href={route + '/report' + query}>Download report</a></div>
@@ -172,9 +178,9 @@ function IncidentFlow({ detail, dataset, loading, error, onRetry }) {
   const destinations = [...new Set(external.map((event) => event.destination_host || event.recipient_domain))];
   const destination = destinations.join(', ');
   const nodes = [
-    { label: 'Sign-in', value: detail?.employee.display_name, meta: auth?.device_managed ? 'Managed device' : 'Unmanaged device', icon: Fingerprint, tone: 'violet' },
-    { label: 'Confidential files', value: files.length + (files.length === 1 ? ' file read' : ' files read'), meta: files[0]?.repository + ' repository', icon: FolderLock, tone: 'mint' },
-    { label: 'Data sent', value: volume, meta: email ? 'Email attachment' : 'Network transfer', icon: email ? Mail : ArrowUpRight, tone: 'cyan' },
+    { label: 'Sign-in', value: detail?.employee.display_name, meta: auth?.device_managed ? 'Managed device' : 'Unmanaged device', icon: Fingerprint, tone: '' },
+    { label: 'Confidential files', value: files.length + (files.length === 1 ? ' file read' : ' files read'), meta: files[0]?.repository + ' repository', icon: FolderLock, tone: '' },
+    { label: 'Data sent', value: volume, meta: email ? 'Email attachment' : 'Network transfer', icon: email ? Mail : ArrowUpRight, tone: '' },
     { label: 'External destination', value: destination, meta: outbound?.approval_ref ? 'Approval recorded' : 'No approval recorded', icon: Globe2, tone: 'amber' },
   ];
   return <section className="panel flow-panel" id="flow" aria-labelledby="flow-title">
@@ -211,11 +217,12 @@ function IncidentFlow({ detail, dataset, loading, error, onRetry }) {
         </button>)}
       </div>}
       <div className="flow-track" key={activeSession}>
-        {nodes.map(({ icon: Icon, label, value, meta, tone }, index) => <div className="flow-segment" key={label}>
-          <article className={'flow-node ' + tone} style={{ '--step': index }}>
-            <Icon size={18} /><span>{label}</span><strong title={value}>{value}</strong><small>{meta}</small>
+        {nodes.map(({ icon: Icon, label, value, meta, tone }) => <div className="flow-segment" key={label}>
+          <article className={'flow-node ' + tone}>
+            <div className="flow-node-top"><Icon size={14} /><span>{label}</span></div>
+            <strong title={value}>{value}</strong>
+            <small>{meta}</small>
           </article>
-          {index < nodes.length - 1 && <div className={'connector ' + (index === 2 ? 'toward-external' : '')} aria-hidden="true"><span /><ArrowRight size={14} /></div>}
         </div>)}
       </div>
       <div className="evidence-details">
@@ -328,19 +335,47 @@ function App() {
 
   const severity = Object.fromEntries(levels.map((level) => [level, overview?.incidents.filter((item) => item.severity === level).length ?? 0]));
   const priority = severity.Critical + severity.High;
+  const incidentCount = overview?.totalIncidents ?? null;
+
+  const navItems = [
+    { key: 'overview', href: '#overview', label: 'Overview', icon: LayoutGrid, active: section === 'overview' },
+    { key: 'investigations', href: '#investigations', label: 'Investigations', icon: GitFork, active: section === 'investigations', badge: incidentCount },
+    { key: 'email', href: '#email', label: 'Email Security', icon: Mail, active: isEmail },
+    { key: 'sources', href: '#sources', label: 'Data Sources', icon: Database, active: section === 'sources' },
+    { key: 'performance', href: '#performance', label: 'Detection Performance', icon: BarChart3, active: section === 'performance' },
+  ];
+
   return <div className="shell">
+    <aside className="icon-rail" aria-label="Quick navigation">
+      <a href="#overview" className="rail-brand" aria-label="FTO home"><Layers size={18} /></a>
+      <nav className="rail-nav">
+        {navItems.map(({ key, href, label, icon: Icon, active }) => (
+          <a key={key} href={href} title={label} aria-label={label} aria-current={active ? 'location' : undefined}
+            onClick={() => key === 'overview' && setSection('overview')}>
+            <Icon size={17} strokeWidth={1.9} />
+          </a>
+        ))}
+      </nav>
+      <div className="rail-foot"><span className="rail-dot" /></div>
+    </aside>
+
     <aside className="sidebar">
+      <div className="window-dots" aria-hidden="true"><span /><span /><span /></div>
       <Brand />
+      <span className="sidebar-section">Workspace</span>
       <nav aria-label="Workspace">
-        <a href="#overview" aria-current={section === 'overview' ? 'location' : undefined} onClick={() => setSection('overview')}><LayoutDashboard size={17} /> Overview</a>
-        <a href="#investigations" aria-current={section === 'investigations' ? 'location' : undefined}><GitFork size={17} /> Investigations</a>
-        <a href="#email" aria-current={isEmail ? 'location' : undefined}><Mail size={17} /> Email Security</a>
-        <a href="#sources" aria-current={section === 'sources' ? 'location' : undefined}><Database size={17} /> Data Sources</a>
-        <a href="#performance" aria-current={section === 'performance' ? 'location' : undefined}><Activity size={17} /> Detection Performance</a>
+        {navItems.map(({ key, href, label, icon: Icon, active, badge }) => (
+          <a key={key} href={href} aria-current={active ? 'location' : undefined}
+            onClick={() => key === 'overview' && setSection('overview')}>
+            <span><Icon size={16} strokeWidth={1.8} /> {label}</span>
+            {badge != null && <span className="nav-badge">{badge}</span>}
+          </a>
+        ))}
       </nav>
       <div className="sidebar-foot"><span className="status-dot" /><div><strong>{isEmail ? 'Local analysis' : 'Synthetic dataset'}</strong>
-        <small>{isEmail ? 'Submitted emails stay here' : 'Corporate activity is simulated'}</small></div></div>
+        <small>{isEmail ? 'Submitted emails stay here' : 'All activity is simulated'}</small></div></div>
     </aside>
+
     <main>
       <div className="content">
         <header className="page-heading"><div><h1>{sections[section]}</h1><p>{isEmail ? 'Review a real email for phishing and impersonation indicators.' : 'Simulated corporate activity'}</p></div>
@@ -348,7 +383,7 @@ function App() {
             <label>Dataset<select value={dataset} disabled={running || !datasets.length} onChange={(event) => setDataset(event.target.value)}>
               {datasets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select></label>
-            <button className="run-button" disabled={!dataset || running || (!overview && !error)} onClick={rerun}><Play size={15} />{running ? 'Running detection…' : 'Run Detection'}</button>
+            <button className="run-button" disabled={!dataset || running || (!overview && !error)} onClick={rerun}><Play size={13} />{running ? 'Running detection…' : 'Run Detection'}</button>
           </div>}
         </header>
         {isEmail ? <EmailSecurity Workflow={Workflow} openRelated={openRelated} /> : <>
@@ -356,13 +391,15 @@ function App() {
         {running && <p className="run-status" role="status">Analyzing raw activity and rebuilding incident evidence…</p>}
         {!overview ? (!error && <div className="panel placeholder" role="status">Analyzing the selected dataset…</div>)
           : section === 'overview' ? <>
-            <div className="dataset-period"><CalendarDays size={15} />{dayLabel(overview.dateStart)} – {dayLabel(overview.dateEnd)}</div>
-            <p className="scan-summary" role="status">{running ? 'Analysis running' : error ? 'Last scan failed. Showing previous results.' : 'Analysis complete'} · Last completed {new Date(overview.scannedAt).toLocaleString()}</p>
+            <div className="status-strip">
+              <div className="dataset-period"><CalendarDays size={14} />{dayLabel(overview.dateStart)} – {dayLabel(overview.dateEnd)}</div>
+              <p className="scan-summary" role="status">{running ? 'Analysis running' : error ? 'Last scan failed. Showing previous results.' : 'Analysis complete'} · Last completed {new Date(overview.scannedAt).toLocaleString()}</p>
+            </div>
             <div className="metrics">
-              <Metric label="Potential data leaks" value={number.format(overview.totalIncidents)} subtitle="Flagged for review" icon={ShieldAlert} tone="amber" />
-              <Metric label="Potentially exposed data" value={bytes(overview.totalIncidentBytes)} subtitle="Flagged external transfers" icon={ArrowUpRight} tone="amber" />
-              <Metric label="Employees monitored" value={number.format(overview.counts.employees)} subtitle="Synthetic accounts" icon={Users} tone="violet" />
-              <Metric label="Analyzed events" value={number.format(overview.totalEvents)} subtitle="Across four activity logs" icon={Activity} tone="mint" />
+              <Metric label="Potential data leaks" value={number.format(overview.totalIncidents)} subtitle="Flagged for review" icon={Shield} />
+              <Metric label="Potentially exposed data" value={bytes(overview.totalIncidentBytes)} subtitle="Flagged external transfers" icon={ArrowUpRight} />
+              <Metric label="Employees monitored" value={number.format(overview.counts.employees)} subtitle="Synthetic accounts" icon={Users} />
+              <Metric label="Analyzed events" value={number.format(overview.totalEvents)} subtitle="Across four activity logs" icon={Activity} />
             </div>
             <section className="panel security-summary"><h2>Security summary</h2>
               <p>{overview.totalIncidents
@@ -372,14 +409,14 @@ function App() {
               <div className="severity-list">{levels.map((level) => <span key={level} className={level.toLowerCase()}>{level} <strong>{severity[level]}</strong></span>)}</div>
             </section>
             <LeakCharts overview={overview} onOpen={openInvestigations} />
-          </> : section === 'investigations' ? <><p className="section-link"><a href="#email" className="report-link">Open saved email investigations</a></p><div className="investigations-layout">
+          </> : section === 'investigations' ? <div className="investigations-layout">
             <IncidentQueue key={overview.dataset + JSON.stringify(drilldown)} incidents={overview.incidents}
               selected={selected} onSelect={setSelected} initialFilters={drilldown} />
             <IncidentFlow key={selected} detail={detail?.id === selected ? detail : null} dataset={overview.dataset} loading={Boolean(selected && loading)} error={selected ? detailError : ''}
               onRetry={() => setDetailAttempt(detailAttempt + 1)} />
-          </div></> : section === 'sources' ?
+          </div> : section === 'sources' ?
             <section className="panel dataset" id="dataset">
-              <div className="panel-heading"><div><h2>Dataset</h2><p>CSV records in the selected synthetic dataset</p></div><Database size={18} /></div>
+              <div className="panel-heading"><div><h2>Dataset</h2><p>CSV records in the selected synthetic dataset</p></div><span className="panel-icon-badge"><Database size={16} /></span></div>
               <div className="dataset-counts">
                 {Object.entries(datasetNames).map(([name, label]) => <div key={name}><span>{label}<small>{name}.csv</small></span><strong>{number.format(overview.counts[name])}</strong></div>)}
               </div>

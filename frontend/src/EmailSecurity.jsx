@@ -34,12 +34,25 @@ function useResource(path, initial) {
 export function EmailEvaluation() {
   const [report, error] = useResource('/evaluation', null);
   return <section className="panel email-panel">
-    <h2>Checkpoint 2 · Email Security</h2>
-    {error && <p role="alert">{error}</p>}
-    {!report && !error && <p role="status">Loading held-out results…</p>}
-    {report?.available === false && <p>No email evaluation has been run on this installation.</p>}
+    <div className="panel-heading">
+      <div>
+        <h2>Checkpoint 2 · Email Security</h2>
+        <p>{report?.evaluation_scope ? report.evaluation_scope + ' Performance on current email traffic may differ.' : 'Held-out evaluation of email content and combined detection.'}</p>
+      </div>
+    </div>
+    {error && <p role="alert" className="placeholder">{error}</p>}
+    {!report && !error && <p role="status" className="placeholder">Loading held-out results…</p>}
+    {report?.available === false && <p className="placeholder">No email evaluation has been run on this installation.</p>}
     {report?.nlp && <>
-      <p>{report.evaluation_scope} Performance on current email traffic may differ.</p>
+      <dl className="evaluation-metrics">
+        {[
+          ['Combined precision', pct(report.combined.precision), 'Share of flagged emails that were phishing.'],
+          ['Combined recall', pct(report.combined.recall), 'Share of phishing emails caught.'],
+          ['Combined F1', pct(report.combined.f1), 'Harmonic mean of precision and recall.'],
+          ['Combined accuracy', pct(report.combined.accuracy), 'Overall classification accuracy on held-out corpus.'],
+          ['NLP F1', pct(report.nlp.f1), 'Standalone TF-IDF + Logistic Regression score.'],
+        ].map(([name, value, help]) => <div key={name}><dt><abbr tabIndex={0} title={help}>{name}</abbr></dt><dd>{value}</dd></div>)}
+      </dl>
       <div className="evaluation-grid">
         {Object.entries({ nlp: 'Standalone content model', combined: 'Combined analyzer' }).map(([key, label]) =>
           <table key={key}><caption>{label}</caption><tbody>
@@ -78,8 +91,8 @@ function DirectorySettings() {
       <label>Trusted domains<textarea name="domains" rows={2} defaultValue={directory.domains.join('\n')} /></label>
       <label>Known employees · Name = address<textarea name="employees" rows={3}
         defaultValue={Object.entries(directory.employees).map(([name, address]) => name + ' = ' + address).join('\n')} /></label>
-      <button className="run-button">Save trusted identities</button>
-      <span role="status">{status}</span>
+      <div><button className="run-button">Save trusted identities</button>
+        {status && <span role="status" className="run-status">{status}</span>}</div>
     </form>}
   </details>;
 }
@@ -95,30 +108,43 @@ function Result({ result, Workflow, openRelated }) {
     catch (failure) { setError(failure.message); }
   }
   return <section className="panel email-panel" aria-labelledby="email-verdict">
-    <div className="panel-heading"><h2 id="email-verdict">{result.verdict}</h2>
-      <span className={'evidence-pill ' + result.severity.toLowerCase()}>{result.severity} · {result.risk}/100</span></div>
-    <p><strong>{message.subject || '(No subject)'}</strong> {message.sender ? '· ' + message.sender : ''}</p>
-    <p>{result.rules[0]?.explanation || (result.nlp_score >= .5
-      ? 'The content model found similarities to phishing email in its training data.' : 'The available checks produced few or no concerning signals.')}</p>
-    <p>Risk is a review priority. A low score does not guarantee the email is safe.</p>
-    {result.model_notice && <p role="status">{result.model_notice}</p>}
+    <div className="panel-heading">
+      <div>
+        <h2 id="email-verdict">{result.verdict}</h2>
+        <p><strong>{message.subject || '(No subject)'}</strong>{message.sender ? ' · ' + message.sender : ''}</p>
+      </div>
+      <span className={'evidence-pill ' + result.severity.toLowerCase()}>{result.severity} · {result.risk}/100</span>
+    </div>
+
+    <div className="case-findings">
+      <h3>Assessment</h3>
+      <p>{result.rules[0]?.explanation || (result.nlp_score >= .5
+        ? 'The content model found similarities to phishing email in its training data.' : 'The available checks produced few or no concerning signals.')}</p>
+      <p>Risk is a review priority. A low score does not guarantee the email is safe.</p>
+      {result.model_notice && <p role="status">{result.model_notice}</p>}
+    </div>
+
     <h3>Sender and links</h3>
     <p>{result.identity?.registered_address_for_name
       ? 'Configured address for this display name: ' + result.identity.registered_address_for_name
       : result.identity?.domain ? 'Sender domain: ' + result.identity.domain : 'Sender identity comparison was unavailable.'}</p>
     {result.rules.length > 0 && <ul>{result.rules.slice(0, 12)
       .map((rule, index) => <li key={rule.id + index}>{rule.explanation}</li>)}</ul>}
+
     <h3>Authentication</h3>
     {result.authentication ? <div className="email-auth">{Object.entries(result.authentication).map(([method, item]) =>
       <div key={method}><strong>{method.toUpperCase()} · <span className={item.status === 'Pass' ? 'email-pass' : item.status === 'Fail' ? 'email-fail' : ''}>{item.status}</span></strong>
         <small>{authHelp[method]}</small><small>{item.source}</small></div>)}</div>
       : <p>Authentication details were excluded from the saved summary.</p>}
+
     <h3>Attachments</h3>
     <p>{result.attachments?.length ? result.attachments.length + ' item(s) inspected through metadata.' : 'No attachment metadata available.'}</p>
+
     <h3>What to do next</h3>
     <ul>{result.actions.map((action) => <li key={action}>{action}</li>)}</ul>
-    {related ? <button className="text-button" onClick={() => openRelated(related)}>Open related data leak investigation</button>
+    {related ? <p><button className="secondary-button" onClick={() => openRelated(related)}>Open related data leak investigation</button></p>
       : <p>No related corporate activity evidence was available for this email.</p>}
+
     {message.body && <details className="evidence-details"><summary>Preview email text</summary><pre className="raw-evidence">{message.body}</pre></details>}
     <details className="evidence-details">
       <summary>View technical evidence</summary>
@@ -131,6 +157,7 @@ function Result({ result, Workflow, openRelated }) {
       {(result.attachments || []).map((item, index) => <p className="email-wrap" key={index}>{item.name} · {item.mime} · {item.size == null ? 'size unavailable' : item.size + ' bytes'} {item.findings.join(' ')}</p>)}
       <pre className="raw-evidence">{JSON.stringify({ message, indicators: result.rules }, null, 2)}</pre>
     </details>
+
     {result.saved && <div className="email-actions">
       {result.severity !== 'Low' && <button className="run-button" onClick={openCase}>Open email investigation</button>}
       <a className="report-link" href={route + '/report'}>Download report</a>
@@ -187,17 +214,22 @@ export default function EmailSecurity({ Workflow, openRelated }) {
 
   return <div className="email-workspace">
     <section className="panel email-panel">
-      <div className="panel-heading"><h2>Analyze an email</h2><Mail size={19} /></div>
-      <p>Email is analyzed on this machine. Links and attachments are inspected as text and metadata.</p>
-      {status && <p>{status.available ? 'Content model ready · ' + status.backend : status.message}</p>}
+      <div className="panel-heading">
+        <div>
+          <h2>Analyze an email</h2>
+          <p>Email is analyzed on this machine. Links and attachments are inspected as text and metadata.</p>
+        </div>
+        <span className="panel-icon-badge"><Mail size={16} /></span>
+      </div>
+      {status && <p className="run-status">{status.available ? 'Content model ready · ' + status.backend : status.message}</p>}
       <div className="segmented email-modes" role="group" aria-label="Email input method">
         {Object.entries(modes).map(([key, label]) => <button type="button" key={key} disabled={busy}
           aria-pressed={key === mode} onClick={() => { setMode(key); setError(''); }}>{label}</button>)}
       </div>
       <form className="email-fields" onSubmit={submit}>
         {mode === 'paste' && <>
-          <label>Subject<input name="subject" maxLength={2000} /></label>
-          <label>Email body<textarea name="body" rows={7} maxLength={120000} /></label>
+          <label>Subject<input name="subject" maxLength={2000} placeholder="Email subject line" /></label>
+          <label>Email body<textarea name="body" rows={6} maxLength={120000} placeholder="Paste email content here..." /></label>
           <details className="evidence-details"><summary>Optional sender information and headers</summary>
             <div className="email-fields">{Object.entries({sender_name: 'Sender name', sender: 'Sender address',
               recipient: 'Recipient address', reply_to: 'Reply-To address'}).map(([name, label]) =>
@@ -207,21 +239,27 @@ export default function EmailSecurity({ Workflow, openRelated }) {
         </>}
         {mode === 'file' && <label>Original .eml file<input name="email" type="file" accept=".eml,message/rfc822" required />
           <small>In your mail app, look for Download message, Save as, or Show original.</small></label>}
-        {mode === 'raw' && <label>Raw email<textarea name="raw" rows={10} required />
+        {mode === 'raw' && <label>Raw email<textarea name="raw" rows={10} required placeholder="Paste raw RFC email headers and body..." />
           <small>Copy the full message source, including headers and body, from Show original or View source.</small></label>}
         <label className="email-checkbox"><input type="checkbox" checked={save} onChange={(event) => setSave(event.target.checked)} />
           Save analysis and subject/sender to local history</label>
         {save && <label className="email-checkbox"><input type="checkbox" name="save_body" /> Also retain message contents and technical evidence</label>}
-        <button className="run-button" disabled={busy}><ScanLine size={16} /> {busy ? 'Analyzing…' : 'Analyze Email'}</button>
+        <button className="run-button" disabled={busy}><ScanLine size={15} /> {busy ? 'Analyzing…' : 'Analyze Email'}</button>
       </form>
       {error && <p role="alert">{error}</p>}
     </section>
+
     {result && <Result key={result.id + ':' + Boolean(result.message.body)} result={result} Workflow={Workflow} openRelated={openRelated} />}
+
     <DirectorySettings />
+
     <section className="panel email-panel">
-      <h2>Saved analyses</h2>
+      <div className="panel-heading">
+        <div><h2>Saved analyses</h2><p>History of locally stored email checks.</p></div>
+        <span className="count-pill">{history.length}</span>
+      </div>
       <div className="email-history-filters">
-        <label>Search<input type="search" value={filter} onChange={(event) => setFilter(event.target.value)} /></label>
+        <label>Search<input type="search" value={filter} placeholder="Search subject, sender or category" onChange={(event) => setFilter(event.target.value)} /></label>
         <label>Verdict<select value={verdict} onChange={(event) => setVerdict(event.target.value)}>
           <option value="">All verdicts</option>{[...new Set(history.map((item) => item.verdict))].map((item) => <option key={item}>{item}</option>)}
         </select></label>
@@ -229,10 +267,14 @@ export default function EmailSecurity({ Workflow, openRelated }) {
       {historyError && <p role="alert">{historyError}</p>}
       {history.filter((item) => (!verdict || item.verdict === verdict) &&
         [item.subject, item.sender, item.category].join(' ').toLowerCase().includes(filter.toLowerCase())).map((item) =>
-        <div key={item.id} className="email-history-row"><button className="text-button" onClick={() => historyAction(item.id, 'GET')}>
-          {item.subject || '(No subject)'} · {item.sender || 'Sender unavailable'}</button>
-          <small>{new Date(item.analyzed_at).toLocaleString()} · {item.verdict} · {item.category} · {item.risk}/100</small>
-          <button className="text-button" onClick={() => { if (window.confirm('Delete this saved analysis and its investigation notes?')) historyAction(item.id, 'DELETE'); }}>Delete</button>
+        <div key={item.id} className="email-history-row">
+          <div>
+            <button className="text-button" onClick={() => historyAction(item.id, 'GET')}>
+              {item.subject || '(No subject)'} · {item.sender || 'Sender unavailable'}
+            </button>
+            <small>{new Date(item.analyzed_at).toLocaleString()} · {item.verdict} · {item.category} · {item.risk}/100</small>
+          </div>
+          <button className="text-button danger" onClick={() => { if (window.confirm('Delete this saved analysis and its investigation notes?')) historyAction(item.id, 'DELETE'); }}>Delete</button>
         </div>)}
       {!history.length && <p>Saved emails will appear here.</p>}
     </section>
