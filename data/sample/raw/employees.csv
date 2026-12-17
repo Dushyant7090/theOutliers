@@ -1,0 +1,11 @@
+employee_id,display_name,department,role,email,primary_device_id,work_start_local,work_end_local,clearance_level,authorized_repositories
+EMP-0001,Allison Hill,HR,People Lead,employee0001@fto.example,67edffee-9005-43ff-8b87-e99a194485c0,09:00,17:00,confidential,"[""shared"",""people""]"
+EMP-0002,Noah Rhodes,IT,Operations Lead,employee0002@fto.example,8bc85602-58b4-4262-b97f-df2f0fd84c94,09:00,17:00,confidential,"[""shared"",""operations""]"
+EMP-0003,Angie Henderson,Engineering,Engineering Lead,employee0003@fto.example,3d70dcc1-cc43-463f-8300-dfee919a8aed,08:00,16:00,confidential,"[""shared"",""product""]"
+EMP-0004,Daniel Wagner,Finance,Finance Lead,employee0004@fto.example,1544d7b3-6d84-4b14-a801-fc432442d1ed,08:00,16:00,confidential,"[""shared"",""finance""]"
+EMP-0005,Cristian Santos,HR,People Lead,employee0005@fto.example,003f1486-720d-4882-b149-19e0308b4029,08:30,16:30,confidential,"[""shared"",""people""]"
+EMP-0006,Connie Lawrence,Sales,Sales Lead,employee0006@fto.example,d79ddb1f-3688-45cf-a2a3-a6010938f1d9,10:00,18:00,confidential,"[""shared"",""customers""]"
+EMP-0007,Abigail Shaffer,IT,Operations Lead,employee0007@fto.example,9105ca9f-7d37-4c22-9b57-393781b8028f,08:00,16:00,confidential,"[""shared"",""operations""]"
+EMP-0008,Gina Moore,Engineering,Engineer,employee0008@fto.example,beed46f5-1282-4950-8a0a-6478f92e1ea1,09:30,17:30,internal,"[""shared"",""product""]"
+EMP-0009,Gabrielle Davis,Sales,Sales Lead,employee0009@fto.example,79daad75-c968-41c3-b81d-2d77abd822ab,10:00,18:00,confidential,"[""shared"",""customers""]"
+EMP-0010,Ryan Munoz,Finance,Finance Lead,employee0010@fto.example,f97ac2a5-6e0c-43ae-899c-439472fae20e,09:30,17:30,confidential,"[""shared"",""finance""]"

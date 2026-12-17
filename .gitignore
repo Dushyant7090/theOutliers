@@ -1,0 +1,13 @@
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.env
+node_modules/
+frontend/dist/
+data/*
+!data/sample/
+!data/sample/raw/
+!data/sample/evaluation/
+*.log

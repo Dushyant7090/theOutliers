@@ -1,0 +1,1 @@
+"""FTO synthetic activity simulator."""
