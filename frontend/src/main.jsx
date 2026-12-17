@@ -1,10 +1,13 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, CircleHelp,
-  Crosshair, Database, Fingerprint, FolderLock, GitFork, Globe2, HardDrive, LayoutDashboard,
-  Mail, Radio, ShieldAlert, Users,
+  Database, Fingerprint, FolderLock, GitFork, Globe2, HardDrive, LayoutDashboard,
+  Layers3, Mail, Play, ShieldAlert, Users,
 } from 'lucide-react';
+import Timeline from './Timeline';
+import Evaluation from './Evaluation';
+import { bytes, dateKey, dayLabel, number } from './format';
 import './styles.css';
 
 const scenarioIcons = {
@@ -15,26 +18,21 @@ const scenarioIcons = {
   repeated_suspicious_transfers: GitFork,
 };
 const labels = {
-  insider_data_leakage: 'Data access',
-  account_compromise: 'Authentication',
-  unauthorized_external_email: 'External mail',
-  large_confidential_transfer: 'Transfer volume',
-  repeated_suspicious_transfers: 'Recurring transfer',
+  insider_data_leakage: 'Unapproved confidential transfer',
+  account_compromise: 'Possible account compromise',
+  unauthorized_external_email: 'Unapproved external attachment',
+  large_confidential_transfer: 'Unusually large transfer',
+  repeated_suspicious_transfers: 'Repeated confidential transfers',
 };
-const number = new Intl.NumberFormat('en-US');
-const days = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'Asia/Kolkata' });
+const datasetNames = {
+  employees: 'Employees', auth_logs: 'Sign-ins', file_logs: 'File activity',
+  network_logs: 'Network traffic', email_logs: 'Email activity',
+};
 const times = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
-const dayLabel = (value) => value ? days.format(new Date(value)) : '—';
 const timeLabel = (value) => times.format(new Date(value));
-const bytes = (value) => {
-  if (!value) return '0 B';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  const power = Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1);
-  return (value / 1024 ** power).toLocaleString('en-US', { maximumFractionDigits: power ? 1 : 0 }) + ' ' + units[power];
-};
 
-async function fetchData(path, signal) {
-  const response = await fetch(path, { signal });
+async function fetchData(path, signal, method = 'GET') {
+  const response = await fetch(path, { signal, method });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(body.error || 'The dashboard could not load this dataset.');
@@ -44,7 +42,7 @@ async function fetchData(path, signal) {
 
 function Brand() {
   return <a className="brand" href="#overview" aria-label="FTO overview">
-    <span className="brand-icon"><Crosshair size={21} strokeWidth={2.3} /></span>
+    <span className="brand-icon"><Layers3 size={21} strokeWidth={1.8} /></span>
     <span><strong>FTO<span className="brand-dot">.</span></strong><small>Finding the outlie</small></span>
   </a>;
 }
@@ -56,80 +54,42 @@ function Metric({ label, value, subtitle, icon: Icon, tone }) {
   </article>;
 }
 
-function Timeline({ series }) {
-  const [range, setRange] = useState('30D');
-  const [mode, setMode] = useState('activity');
-  const [hovered, setHovered] = useState(null);
-  const gradient = useId();
-  const window = range === 'All' ? series : series.slice(-Number.parseInt(range, 10));
-  const key = mode === 'activity' ? 'events' : 'outboundBytes';
-  const alertKey = mode === 'activity' ? 'incidentEvents' : 'incidentBytes';
-  const max = Math.max(1, ...window.map((point) => point[key]));
-  const x = (index) => 60 + (window.length === 1 ? 300 : index * 674 / Math.max(window.length - 1, 1));
-  const y = (value) => 155 - value * 130 / max;
-  const points = window.map((point, index) => [x(index), y(point[key])]);
-  const path = points.map(([xp, yp], index) => (index ? 'L ' : 'M ') + xp + ' ' + yp).join(' ');
-  const fill = points.length ? path + ' L ' + points.at(-1)[0] + ' 155 L ' + points[0][0] + ' 155 Z' : '';
-  const format = mode === 'activity' ? number.format : bytes;
-  const focused = hovered === null ? null : window[hovered];
-
-  return <section className="panel chart-panel" aria-labelledby="timeline-title">
-    <div className="panel-heading">
-      <div><h2 id="timeline-title">Activity timeline</h2><p>Daily activity across the selected dataset</p></div>
-      <div className="segmented" aria-label="Date range">
-        {['7D', '30D', 'All'].map((item) => <button key={item} aria-pressed={item === range} onClick={() => { setRange(item); setHovered(null); }}>{item}</button>)}
-      </div>
-    </div>
-    <div className="chart-toolbar">
-      <div className="legend"><span><i />{mode === 'activity' ? 'Activity events' : 'Outbound data'}</span><span><i className="legend-amber" />Incident evidence</span></div>
-      <select aria-label="Chart metric" value={mode} onChange={(event) => { setMode(event.target.value); setHovered(null); }}>
-        <option value="activity">Events</option><option value="volume">Volume</option>
-      </select>
-    </div>
-    <div className="plot" onMouseLeave={() => setHovered(null)}>
-      <svg key={range + mode} viewBox="0 0 750 194" role="img" aria-label="Daily activity with markers on days containing incident evidence">
-        <defs><linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#42e8b4" stopOpacity=".28" />
-          <stop offset="100%" stopColor="#42e8b4" stopOpacity=".015" />
-        </linearGradient></defs>
-        {[0, .25, .5, .75, 1].map((portion) => <g key={portion} className="grid-line">
-          <line x1="60" x2="734" y1={y(max * portion)} y2={y(max * portion)} />
-          <text x="49" y={y(max * portion) + 4} textAnchor="end">{format(Math.round(max * portion))}</text>
-        </g>)}
-        <path d={fill} fill={'url(#' + gradient + ')'} className="chart-fill" />
-        <path d={path} className="chart-line" pathLength="1" />
-        {window.map((point, index) => <g key={point.date}>
-          {point[alertKey] > 0 && <circle className="chart-alert" cx={x(index)} cy={y(point[key])} r="3.8" />}
-          {(index === 0 || index === window.length - 1 || (index % Math.ceil(window.length / 6) === 0 && index < window.length - 2)) &&
-            <text className="axis-date" textAnchor="middle" x={x(index)} y="180">{dayLabel(point.date)}</text>}
-          <rect x={x(index) - 11} y="14" width={Math.max(22, Math.min(96, 674 / Math.max(window.length, 1)))} height="147" fill="transparent" onMouseEnter={() => setHovered(index)} />
-        </g>)}
-        {focused && <g pointerEvents="none"><line className="cross-line" x1={x(hovered)} x2={x(hovered)} y1="15" y2="155" />
-          <circle cx={x(hovered)} cy={y(focused[key])} r="5" fill="#42e8b4" stroke="#0e1725" strokeWidth="2" /></g>}
-      </svg>
-      {focused && <div className="chart-tooltip" style={{ left: Math.min(80, x(hovered) / 7.5) + '%' }}>
-        <strong>{dayLabel(focused.date)}</strong><span>{format(focused[key])} total</span><span>{format(focused[alertKey])} in incidents</span>
-      </div>}
-    </div>
-  </section>;
-}
-
 function IncidentQueue({ incidents, selected, onSelect }) {
-  const [filter, setFilter] = useState('all');
-  const visible = filter === 'all' ? incidents : incidents.filter((item) => item.scenario === filter);
-  return <section className="panel queue-panel" aria-labelledby="queue-title">
-    <div className="panel-heading"><div><h2 id="queue-title">Simulated incidents</h2><p>Select a case to inspect its evidence</p></div><span className="count-pill">{incidents.length}</span></div>
-    <div className="queue-filter"><select aria-label="Filter incident scenarios" value={filter} onChange={(event) => setFilter(event.target.value)}>
-      <option value="all">All scenarios</option>
-      {Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-    </select></div>
+  const [filters, setFilters] = useState({ scenario: '', severity: '', department: '', date: '' });
+  const departments = [...new Set(incidents.map((item) => item.employee.department))].sort();
+  const matches = (item, query) => (!query.scenario || item.scenario === query.scenario)
+    && (!query.severity || item.severity === query.severity)
+    && (!query.department || item.employee.department === query.department)
+    && (!query.date || (dateKey(item.start) <= query.date && query.date <= dateKey(item.end)));
+  const visible = incidents.filter((item) => matches(item, filters));
+  function changeFilter(name, value) {
+    const query = { ...filters, [name]: value };
+    setFilters(query);
+    const results = incidents.filter((item) => matches(item, query));
+    if (!results.some((item) => item.id === selected)) onSelect(results[0]?.id ?? null);
+  }
+  return <section className="panel queue-panel" aria-labelledby="queue-title" id="incidents">
+    <div className="panel-heading"><div><h2 id="queue-title">Detected incidents</h2><p>Select an incident to inspect the evidence.</p></div><span className="count-pill" aria-label={visible.length + ' incidents shown'}>{visible.length}</span></div>
+    <div className="queue-filter">
+      <label>Type<select value={filters.scenario} onChange={(event) => changeFilter('scenario', event.target.value)}>
+        <option value="">All types</option>{Object.entries(labels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select></label>
+      <label>Severity<select value={filters.severity} onChange={(event) => changeFilter('severity', event.target.value)}>
+        <option value="">All levels</option>{['Critical', 'High', 'Medium', 'Low'].map((level) => <option key={level}>{level}</option>)}
+      </select></label>
+      <label>Department<select value={filters.department} onChange={(event) => changeFilter('department', event.target.value)}>
+        <option value="">All departments</option>{departments.map((department) => <option key={department}>{department}</option>)}
+      </select></label>
+      <label>Date<input type="date" value={filters.date} onChange={(event) => changeFilter('date', event.target.value)} /></label>
+    </div>
     <div className="case-list">
-      {visible.length === 0 && <p className="empty-queue">No labeled incidents in this view.</p>}
+      {visible.length === 0 && <p className="empty-queue">{incidents.length ? 'No incidents match these filters.' : 'No incidents detected in this dataset.'}</p>}
       {visible.map((item) => {
         const Icon = scenarioIcons[item.scenario] || ShieldAlert;
         return <button className="case" key={item.id} aria-pressed={selected === item.id} onClick={() => onSelect(item.id)}>
           <span className="case-icon"><Icon size={17} /></span>
           <span className="case-copy"><strong>{item.title}</strong><small>{item.employee.department} <span>·</span> {dayLabel(item.start)}</small></span>
+          <span className={'case-risk ' + item.severity.toLowerCase()}>{item.severity}<strong>{item.risk}</strong></span>
           <ChevronRight className="case-arrow" size={15} />
         </button>;
       })}
@@ -152,26 +112,33 @@ function IncidentFlow({ detail, loading, error, onRetry }) {
   const auth = events.find((event) => event.category === 'Authentication' && event.outcome === 'success');
   const files = events.filter((event) => event.category === 'File access');
   const email = events.find((event) => event.category === 'Email');
-  const external = events.filter((event) => event.destination_type === 'external' || event.recipient_type === 'external');
+  const external = events.filter((event) => detail.transferIds.includes(event.event_id));
   const volume = bytes(external.reduce((sum, event) => sum + (event.bytes_sent || event.attachment_size_bytes || 0), 0));
   const outbound = external[0];
   const destination = outbound?.destination_host || outbound?.recipient_domain;
   const nodes = [
-    { label: 'Authentication', value: detail?.employee.employee_id, meta: auth?.device_managed ? 'Managed device' : 'Unmanaged device', icon: Fingerprint, tone: 'violet' },
-    { label: 'Confidential access', value: files[0]?.repository, meta: files.length + (files.length === 1 ? ' file read' : ' files read'), icon: FolderLock, tone: 'mint' },
-    { label: 'Outbound channel', value: email ? 'Email attachment' : 'Network transfer', meta: volume + ' sent', icon: email ? Mail : ArrowUpRight, tone: 'cyan' },
+    { label: 'Sign-in', value: detail?.employee.display_name, meta: auth?.device_managed ? 'Managed device' : 'Unmanaged device', icon: Fingerprint, tone: 'violet' },
+    { label: 'Confidential files', value: files.length + (files.length === 1 ? ' file read' : ' files read'), meta: files[0]?.repository + ' repository', icon: FolderLock, tone: 'mint' },
+    { label: 'Data sent', value: volume, meta: email ? 'Email attachment' : 'Network transfer', icon: email ? Mail : ArrowUpRight, tone: 'cyan' },
     { label: 'External destination', value: destination, meta: outbound?.approval_ref ? 'Approval recorded' : 'No approval recorded', icon: Globe2, tone: 'amber' },
   ];
   return <section className="panel flow-panel" id="flow" aria-labelledby="flow-title">
     <div className="panel-heading">
-      <div><h2 id="flow-title">Evidence flow</h2><p>{detail ? detail.title + ' · ' + detail.employee.department : 'Trace a simulated incident from sign-in to destination'}</p></div>
-      {detail && <span className="evidence-pill"><span /> Ground truth</span>}
+      <div><h2 id="flow-title">{detail ? detail.title : 'Incident evidence'}</h2>
+        <p>{detail ? detail.employee.department + ' · ' + dayLabel(detail.start) + (detail.sessionCount > 1 ? ' – ' + dayLabel(detail.end) : '') : 'Follow the activity from sign-in to the external destination.'}</p></div>
+      {detail && <span className={'evidence-pill ' + detail.severity.toLowerCase()}>{detail.severity} · {detail.risk}/100</span>}
     </div>
     {error && <div className="placeholder">{error} <button className="text-button" onClick={onRetry}>Retry</button></div>}
     {!error && loading && <div className="placeholder" role="status">Loading incident evidence…</div>}
-    {!error && !loading && !detail && <div className="placeholder">This dataset contains no simulated incident evidence.</div>}
+    {!error && !loading && !detail && <div className="placeholder">Select a detected incident to see its timeline.</div>}
     {detail && !loading && !error && <>
+      <div className="case-findings">
+        <h3>Why it was flagged</h3>
+        <ul>{detail.reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul>
+        <p>More unusual than {Math.round(detail.anomalyScore * 100)}% of training sessions. Risk scores indicate triage priority.</p>
+      </div>
       {sessions.length > 1 && <div className="session-options" aria-label="Incident sessions">
+        <span>Session date</span>
         {sessions.map((session, index) => <button key={session} aria-pressed={activeSession === session} onClick={() => setSessionIndex(index)}>
           {dayLabel(detail.events.find((event) => event.session_id === session).timestamp)}
         </button>)}
@@ -185,13 +152,13 @@ function IncidentFlow({ detail, loading, error, onRetry }) {
         </div>)}
       </div>
       <details className="evidence-details">
-        <summary>View session evidence <span>{events.length} events</span></summary>
+        <summary>View event details <span>{events.length} events</span></summary>
         <p className="evidence-key">Session <code>{activeSession}</code></p>
         <div className="event-table" role="table" aria-label="Session evidence">
           {events.map((event) => <div className="event-row" role="row" key={event.event_id}>
             <span role="cell">{timeLabel(event.timestamp)}</span><strong role="cell">{event.category}</strong>
             <span role="cell">{describe(event)}
-              <code>{event.file_id || event.attachment_file_id || event.device_id}</code>
+              <code>{event.file_id || event.attachment_file_id ? 'File ID ' : 'Device ID '}{event.file_id || event.attachment_file_id || event.device_id}</code>
             </span>
           </div>)}
         </div>
@@ -210,69 +177,105 @@ function App() {
   const [attempt, setAttempt] = useState(0);
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [section, setSection] = useState('overview');
+  const [datasets, setDatasets] = useState([]);
+  const [dataset, setDataset] = useState('');
+  const [running, setRunning] = useState(false);
 
   useEffect(() => {
     const abort = new AbortController();
-    fetchData('/api/overview', abort.signal).then((data) => {
+    fetchData('/api/datasets', abort.signal).then((data) => {
+      setDatasets(data.options);
+      setDataset(data.default);
+    }).catch((failure) => { if (!abort.signal.aborted) setError(failure.message); });
+    return () => abort.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!dataset) return;
+    const abort = new AbortController();
+    setOverview(null);
+    setSelected(null);
+    setError('');
+    fetchData('/api/overview?dataset=' + encodeURIComponent(dataset), abort.signal).then((data) => {
       setOverview(data);
       setSelected(data.incidents[0]?.id || null);
     }).catch((failure) => { if (!abort.signal.aborted) setError(failure.message); });
     return () => abort.abort();
-  }, [attempt]);
+  }, [dataset, attempt]);
 
   useEffect(() => {
-    if (!selected) return;
+    if (!selected || !overview) return;
     const abort = new AbortController();
     setLoading(true);
     setDetailError('');
     setDetail(null);
-    fetchData('/api/incidents/' + selected, abort.signal).then(setDetail).catch((failure) => {
+    fetchData('/api/incidents/' + selected + '?dataset=' + encodeURIComponent(overview.dataset), abort.signal)
+      .then(setDetail).catch((failure) => {
       if (!abort.signal.aborted) setDetailError(failure.message);
     }).finally(() => { if (!abort.signal.aborted) setLoading(false); });
     return () => abort.abort();
-  }, [selected, detailAttempt]);
+  }, [selected, detailAttempt, overview]);
+
+  async function rerun() {
+    setRunning(true);
+    setError('');
+    try {
+      const result = await fetchData('/api/detect?dataset=' + encodeURIComponent(dataset), undefined, 'POST');
+      setOverview(result);
+      setSelected((current) => result.incidents.some((incident) => incident.id === current)
+        ? current : result.incidents[0]?.id ?? null);
+    } catch (failure) {
+      setError(failure.message);
+    } finally {
+      setRunning(false);
+    }
+  }
 
   return <div className="shell">
     <aside className="sidebar">
       <Brand />
       <nav aria-label="Workspace">
         <a href="#overview" aria-current={section === 'overview' ? 'location' : undefined} onClick={() => setSection('overview')}><LayoutDashboard size={17} /> Overview</a>
-        <a href="#flow" aria-current={section === 'flow' ? 'location' : undefined} onClick={() => setSection('flow')}><GitFork size={17} /> Evidence flow</a>
+        <a href="#incidents" aria-current={section === 'incidents' ? 'location' : undefined} onClick={() => setSection('incidents')}><GitFork size={17} /> Incidents</a>
         <a href="#dataset" aria-current={section === 'dataset' ? 'location' : undefined} onClick={() => setSection('dataset')}><Database size={17} /> Dataset</a>
       </nav>
-      <div className="sidebar-foot"><span className="status-dot" /><div><strong>Synthetic workspace</strong><small>Stage 1 simulation</small></div></div>
+      <div className="sidebar-foot"><span className="status-dot" /><div><strong>Synthetic dataset</strong><small>All activity is simulated</small></div></div>
     </aside>
     <main id="overview">
-      <header className="topbar">
-        <div className="breadcrumb"><span>Workspace</span><ChevronRight size={14} /><strong>Activity overview</strong></div>
-        <div className="date-pill"><CalendarDays size={15} />{dayLabel(overview?.dateStart)} – {dayLabel(overview?.dateEnd)}</div>
-      </header>
       <div className="content">
-        <div className="page-heading"><div><h1>Activity overview</h1><p>Explore corporate activity and trace simulated confidential data leaks.</p></div>
-          <div className="synthetic-pill"><Radio size={15} /> Simulation data</div>
-        </div>
-        {error ? <div className="panel placeholder">{error} <button className="text-button" onClick={() => { setError(''); setAttempt(attempt + 1); }}>Retry</button></div>
-          : !overview ? <div className="panel placeholder" role="status">Loading activity data…</div>
+        <header className="page-heading"><div><h1>Activity overview</h1><p>Review potential leaks and trace the activity behind each alert.</p></div>
+          <div className="workspace-actions">
+            <label>Dataset<select value={dataset} disabled={running || !datasets.length} onChange={(event) => setDataset(event.target.value)}>
+              {datasets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select></label>
+            <button className="run-button" disabled={!dataset || running || (!overview && !error)} onClick={rerun}><Play size={15} />{running ? 'Running detection…' : 'Run Detection'}</button>
+          </div>
+        </header>
+        {error && <div className="panel placeholder" role="alert">{error} {dataset && <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}</div>}
+        {running && <p className="run-status" role="status">Analyzing raw activity and rebuilding incident evidence…</p>}
+        {!overview ? (!error && <div className="panel placeholder" role="status">Analyzing the selected dataset…</div>)
           : <>
+            <div className="dataset-period"><CalendarDays size={15} />{dayLabel(overview.dateStart)} – {dayLabel(overview.dateEnd)}</div>
             <div className="metrics">
               <Metric label="Activity events" value={number.format(overview.totalEvents)} subtitle="Across four activity logs" icon={Activity} tone="mint" />
               <Metric label="Employees" value={number.format(overview.counts.employees)} subtitle="Across five departments" icon={Users} tone="violet" />
-              <Metric label="Simulated incidents" value={number.format(overview.totalIncidents)} subtitle="Ground truth cases" icon={ShieldAlert} tone="amber" />
-              <Metric label="Incident outbound data" value={bytes(overview.totalIncidentBytes)} subtitle="Linked external transfers" icon={ArrowUpRight} tone="cyan" />
+              <Metric label="Detected incidents" value={number.format(overview.totalIncidents)} subtitle="Flagged for review" icon={ShieldAlert} tone="amber" />
+              <Metric label="Incident data sent" value={bytes(overview.totalIncidentBytes)} subtitle="To external destinations" icon={ArrowUpRight} tone="amber" />
             </div>
             <div className="overview-grid">
               <Timeline series={overview.series} />
-              <IncidentQueue incidents={overview.incidents} selected={selected} onSelect={setSelected} />
+              <IncidentQueue key={overview.dataset} incidents={overview.incidents} selected={selected} onSelect={setSelected} />
             </div>
-            <IncidentFlow key={selected} detail={detail?.id === selected ? detail : null} loading={loading} error={detailError}
+            <IncidentFlow key={selected} detail={detail?.id === selected ? detail : null} loading={Boolean(selected && loading)} error={selected ? detailError : ''}
               onRetry={() => setDetailAttempt(detailAttempt + 1)} />
             <section className="panel dataset" id="dataset">
               <div className="panel-heading"><div><h2>Dataset</h2><p>CSV records in the selected synthetic dataset</p></div><Database size={18} /></div>
               <div className="dataset-counts">
-                {Object.entries(overview.counts).map(([name, count]) => <div key={name}><span>{name}.csv</span><strong>{number.format(count)}</strong></div>)}
+                {Object.entries(datasetNames).map(([name, label]) => <div key={name}><span>{label}<small>{name}.csv</small></span><strong>{number.format(overview.counts[name])}</strong></div>)}
               </div>
-              <div className="dataset-note"><CircleHelp size={15} /> Incident overlays use separate evaluation labels. All dates and times use the simulated office time zone (UTC+05:30).</div>
+              <div className="dataset-note"><CircleHelp size={15} /> Detection uses the five raw CSVs. Dates and times are shown in UTC+05:30.</div>
             </section>
+            <Evaluation key={overview.dataset} run={overview} fetchData={fetchData} />
           </>}
       </div>
     </main>

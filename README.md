@@ -1,6 +1,6 @@
 # FTO · Finding the outlie
 
-FTO generates synthetic corporate activity and evidence for simulated confidential data leaks. The React dashboard uses Flask to display activity and trace labeled incidents back to their synthetic source events. The same CSVs can be used from Python without running the dashboard.
+FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard shows activity, detected incidents, and an optional evaluation against the simulator's reference labels. The generator and detector also run from Python without starting Flask.
 
 ## Setup and execution
 
@@ -27,17 +27,33 @@ Activate with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/
 | `--output-dir` | `data` | Destination for `raw/` and `evaluation/` folders. Run one generator at a time per output directory. |
 
 ```bash
-# Normal baseline with legitimate exceptions and an empty evaluation CSV
-python -m simulator.generate --seed 42 --scenarios none --output-dir data/training
+# Earlier normal baseline with legitimate exceptions and an empty evaluation CSV
+python -m simulator.generate --seed 41 --start-date 2024-12-01 --scenarios none --output-dir data/baseline
 
 # Separate evaluation run with a different seed
-python -m simulator.generate --seed 43 --incidents-per-scenario 5 --output-dir data/testing
+python -m simulator.generate --seed 73 --start-date 2025-02-10 --output-dir data/fresh
+
+# Fit the model on the baseline, save it locally, and evaluate on the fresh dataset
+python -m detection --training-dir data/baseline --dataset data/fresh --evaluate
+
+# Reuse the saved model for detections in a different held-out run
+python -m detection --dataset data --model data/detection/model.json
 
 # Regenerate the committed sample
 python -m simulator.generate --employees 10 --days 7 --seed 42 --incidents-per-scenario 1 --output-dir data/sample
 ```
 
-The generator validates the data, reopens the six exported CSVs, checks their integrity, and prints row and incident counts. For future experiments, point ingestion at the selected run's `raw/` directory. Use the corresponding `evaluation/` CSV to compare results after running a detector.
+The generator validates the data, reopens the six exported CSVs, checks their integrity, and prints row and incident counts. The detector loads only the five raw CSVs. The evaluation command reads the corresponding evaluation CSV after detection finishes.
+
+### How detection works
+
+- **Correlation.** Normalize all four activity logs into timestamped events. Within each employee, device and session, join an outbound network send or attachment to the preceding successful read using file ID and size. A matching email network copy or mail relay within 90 seconds contributes evidence to the attachment. It contributes no second copy of the bytes.
+- **Behavior.** Build session features, employee-day counts and transfer volumes, and history computed strictly from previous active dates. Fit the NumPy Isolation Forest on earlier normal-only raw data, with authenticated overtime, approved backups and ordinary failed sign-ins included. The model uses 100 trees, subsamples up to 256 training sessions per tree, and scores observations using their average isolation path length. The saved JSON contains the trees, feature order, training dates, scores and employee and department transfer baselines. Use a known normal source for training. Training dates must precede the entire analysis dataset.
+- **Rules.** Flag unapproved confidential sends, unapproved external confidential attachments, failed sign-ins followed by an unmanaged-device sign-in and unapproved send, confidential transfers above a baseline threshold, and repeated unapproved sends involving the same account, file and destination. For large transfers the default cutoff is the higher of 64 MiB and three times a normal 99th-percentile volume estimate. Employee and department estimates use the pooled baseline when history is sparse.
+- **Incidents.** Merge signals on the same transfer or on the same session and destination. A recurring signal can link several sessions. The highest-weight rule supplies the title. Risk combines rule weights and a score based on how unusual the session was relative to training. The score prioritizes review. The result includes the triggered rules, explanations, exact event IDs, volumes and a chronological evidence trail. The current detector requires at least one rule to create a case and uses Isolation Forest scores to rank it. Inference is batch-mode because day aggregates include the whole observed day.
+- **Evaluation.** Match detections and reference incidents one-to-one by employee, overlapping time windows and shared event IDs. The headline metrics use incidents as the unit. The confusion matrix uses deduplicated external network sends and external attachments as the unit, and counts unflagged, unlabeled outbound transfers as true negatives. Undefined rates are shown as unavailable.
+
+Adjust thresholds and weights with a JSON file passed to `--settings` or `FTO_DETECTION_SETTINGS`. Settings include `failed_logins`, `auth_failure_window_minutes`, `repeat_days`, `repeat_window_days`, `min_large_transfer_bytes`, `baseline_multiplier`, `min_baseline_transfers`, `rule_weights`, `extra_rule_points`, `anomaly_points`, and the ascending `severity_thresholds` for Medium, High and Critical. A `rule_weights` override includes all five rule codes from the scenario table.
 
 ### Dashboard
 
@@ -47,11 +63,11 @@ npm --prefix frontend run build
 python -m flask --app app run
 ```
 
-Open [the local dashboard](http://127.0.0.1:5000). Flask uses the default dataset when all six generated CSVs are available and falls back to the committed sample otherwise. To inspect another run, set `FTO_DATA_DIR` to its output directory before starting Flask. In PowerShell, use `$env:FTO_DATA_DIR = 'data/testing'` or remove the setting with `Remove-Item Env:FTO_DATA_DIR`. Restart Flask after replacing the dataset. For React development, keep Flask running and use `npm --prefix frontend run dev` to start the Vite server.
+Open [the local dashboard](http://127.0.0.1:5000). Select the sample, default, testing or fresh dataset when its five raw CSVs exist. Use **Run Detection** after replacing files in the selected dataset. Set `FTO_DATA_DIR` before starting Flask to make another dataset selectable. Set `FTO_MODEL_PATH` to a saved model to use a specific training run. Without an explicit model, Flask builds and saves a separate earlier synthetic normal baseline for the dataset's start date. For React development, keep Flask running and use `npm --prefix frontend run dev` to start Vite.
 
-The timeline toggles between event counts and outbound volume by local day. Amber markers indicate days with linked incident evidence. The incident list filters by scenario. Selecting a case opens an animated flow from sign-in to destination and a session-level evidence table. Cases spanning several days provide a separate session tab for each day. Volume uses IEC units and includes external network bytes sent plus externally addressed attachments. Internal mail-relay traffic is excluded from the outbound total to avoid counting an attachment twice.
+The timeline switches between daily event counts and outbound volume. The upper line shows daily totals and the lower bars show activity linked to detected incidents on the same dates. Point at the chart, tap it, or use the date buttons to inspect both values for a day. With the chart focused, use arrow keys to move one day at a time. Filter incidents by type, severity, department or date. Select an incident to see why it was flagged, its risk score, and the activity from sign-in to destination. Multi-day cases have a session tab for each day. Outbound volume uses IEC units and counts a matched attachment once. Open **Detection evaluation** below the investigation view to see performance when reference labels are available.
 
-`GET /api/overview` serves dataset counts, per-day series and incident summaries. `GET /api/incidents/<incident_id>` serves the linked evidence for a selected case. The dashboard reads synthetic data and presents existing evaluation labels. The browser and Flask routes are intended for local use.
+`GET /api/datasets` lists available runs. `GET /api/overview` serves counts and incident summaries, `POST /api/detect` reruns detection, and `GET /api/incidents/<incident_id>` serves evidence. These endpoints operate without evaluation labels. `GET /api/evaluation` compares completed detections with reference labels. Pass `?dataset=<id>` to select a dataset. The browser and Flask routes are intended for local use.
 
 ## Project structure
 
@@ -64,7 +80,8 @@ simulator/
   leak_scenarios.py    Simulated incident evidence and evaluation links
   validation.py        CSV contracts and integrity checks
   generate.py          CLI, generation and export
-app.py                 Read-only Flask dashboard API and static serving
+detection/             Preprocessing, detection rules, model, incident creation and evaluation
+app.py                 Flask dashboard API and static serving
 frontend/              React interface, Vite build and npm lockfile
 data/sample/raw/       Committed demonstration CSVs
 data/sample/evaluation/  Committed sample labels
@@ -177,4 +194,4 @@ The simulator checks globally unique event IDs, known employees, stable device o
 
 ## Limitations
 
-The simulator models a single office time zone, one primary managed device per employee, stable permissions, and a fixed synthetic file catalog. Events represent complete application-level actions and transfers. It produces no packet captures, attachment contents, or evidence from outside the simulator. Faker can generate names that happen to resemble real names. Synthetic behavior and scenario frequencies are unsuitable for estimating real-world detection rates without validation against representative authorized data. Future ingestion can map source events into these CSV contracts, with source-specific normalization and identity resolution handled at that stage.
+The simulator models a single office time zone, one primary managed device per employee, stable permissions, and a fixed synthetic file catalog. Events represent complete application-level actions and transfers. Faker-generated names may happen to resemble real names. Rule coverage depends on file linkage, classification and trustworthy approval data. Matching of email and network copies uses timing and shared fields because the synthetic schema has no message or transfer correlation token. Metrics from synthetic data describe the selected dataset and should be validated on representative authorized records before operational use.

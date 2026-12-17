@@ -160,7 +160,7 @@ def test_duplicate_event_across_tables(small_config, small):
 
 def test_dashboard_endpoints(small_config, small, tmp_path):
     export(tmp_path, small, small_config)
-    client = create_app(tmp_path).test_client()
+    client = create_app(tmp_path, tmp_path / "models").test_client()
     overview = client.get("/api/overview")
     assert overview.status_code == 200
     summary = overview.get_json()
@@ -173,8 +173,13 @@ def test_dashboard_endpoints(small_config, small, tmp_path):
         events = response.get_json()["events"]
         assert len(events) == incident["eventCount"]
         assert [event["timestamp"] for event in events] == sorted(event["timestamp"] for event in events)
-        assert set(event["event_id"] for event in events) == set(
-            small["ground_truth"].loc[small["ground_truth"]["incident_id"].eq(incident["id"]), "event_id"]
-        )
+        assert set(event["event_id"] for event in events) <= set().union(*(small[table]["event_id"] for table in ACTIVITY_TABLES))
+        assert 0 <= response.get_json()["risk"] <= 100
+    assert client.get("/api/evaluation").get_json()["tp"] == 5
+    csv_path(tmp_path, "ground_truth").unlink()
+    regenerated = client.post("/api/detect")
+    assert regenerated.status_code == 200
+    assert {row["id"] for row in regenerated.get_json()["incidents"]} == {row["id"] for row in summary["incidents"]}
+    assert client.get("/api/evaluation").get_json() == {"available": False}
     assert client.get("/api/incidents/unknown").status_code == 404
     assert create_app(tmp_path / "absent").test_client().get("/api/overview").status_code == 503

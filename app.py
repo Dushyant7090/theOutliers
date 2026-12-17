@@ -1,118 +1,119 @@
 from collections import Counter
-from functools import lru_cache
+from datetime import timedelta
 import os
 from pathlib import Path
+from threading import Lock
 
-from flask import Flask, jsonify, send_from_directory
-import pandas as pd
+from flask import Flask, jsonify, request, send_from_directory
 
-from simulator.config import OFFICE_TZ
-from simulator.normal_activity import ACTIVITY_TABLES
-from simulator.validation import SCHEMAS, csv_path, read_csv
+from detection.evaluation import evaluate
+from detection.model import load_model, save_model, train
+from detection.pipeline import DetectionRun, run_detection
+from detection.preprocess import RAW_TABLES, load_activity, preprocess
+from detection.rules import load_settings
+from simulator.config import SimulationConfig
+from simulator.generate import generate
+from simulator.validation import csv_path
 
 
 PROJECT = Path(__file__).resolve().parent
-TITLES = {
-    "insider_data_leakage": "Insider data leakage",
-    "account_compromise": "Account compromise",
-    "unauthorized_external_email": "Unauthorized external email",
-    "large_confidential_transfer": "Large confidential transfer",
-    "repeated_suspicious_transfers": "Repeated suspicious transfers",
-}
-TABLE_NAMES = dict(zip(ACTIVITY_TABLES, ("Authentication", "File access", "Network", "Email")))
 
 
-def outbound_bytes(table, event):
-    if table == "network_logs" and event["destination_type"] == "external":
-        return event["bytes_sent"]
-    if table == "email_logs" and event["recipient_type"] == "external":
-        return event["attachment_size_bytes"]
-    return 0
-
-
-def load_dashboard(root: Path):
-    frames = {table: read_csv(root, table) for table in SCHEMAS}
-    staff = {item["employee_id"]: item for item in frames["employees"].to_dict("records")}
-    labeled = set(frames["ground_truth"]["event_id"])
-    linked = {}
-    totals = Counter()
-    labeled_totals = Counter()
-    daily_bytes = Counter()
-    daily_labeled_bytes = Counter()
-    for table in ACTIVITY_TABLES:
-        frame = frames[table]
-        days = pd.to_datetime(frame["timestamp"], utc=True).dt.tz_convert(OFFICE_TZ).dt.strftime("%Y-%m-%d")
-        totals.update(days)
-        for day, event in zip(days, frame.to_dict("records")):
-            sent = outbound_bytes(table, event)
-            daily_bytes[day] += sent
-            if event["event_id"] in labeled:
-                linked[event["event_id"]] = dict(event, table=table, category=TABLE_NAMES[table])
-                labeled_totals[day] += 1
-                daily_labeled_bytes[day] += sent
-
-    incidents = {}
-    for incident_id, rows in frames["ground_truth"].groupby("incident_id", sort=False):
-        entry = rows.iloc[0]
-        employee = staff[entry["employee_id"]]
-        events = sorted((linked[event_id] for event_id in rows["event_id"]), key=lambda event: event["timestamp"])
-        destinations = list(dict.fromkeys(
-            event.get("recipient_domain") or event.get("destination_host")
-            for event in events if outbound_bytes(event["table"], event)
-        ))
-        incidents[incident_id] = {
-            "id": incident_id, "scenario": entry["scenario_type"], "title": TITLES[entry["scenario_type"]],
-            "start": entry["incident_start"], "end": entry["incident_end"],
-            "employee": {key: employee[key] for key in ("employee_id", "display_name", "department", "role", "clearance_level")},
-            "events": events, "eventCount": len(events), "destinations": destinations,
-            "bytes": sum(outbound_bytes(event["table"], event) for event in events),
-            "sessionCount": len({event["session_id"] for event in events}),
-        }
-    date_range = pd.date_range(min(totals), max(totals)).strftime("%Y-%m-%d") if totals else []
-    overview = {
-        "synthetic": True,
-        "dateStart": min(totals, default=None),
-        "dateEnd": max(totals, default=None),
-        "counts": {table: len(frame) for table, frame in frames.items()},
-        "totalEvents": sum(totals.values()),
-        "totalIncidents": len(incidents),
-        "totalIncidentBytes": sum(daily_labeled_bytes.values()),
-        "series": [{"date": day, "events": totals[day], "incidentEvents": labeled_totals[day],
-                    "outboundBytes": daily_bytes[day], "incidentBytes": daily_labeled_bytes[day]}
-                   for day in date_range],
-        "incidents": [{key: value for key, value in incident.items() if key != "events"}
-                      for incident in sorted(incidents.values(), key=lambda item: (item["start"], item["id"]), reverse=True)],
+def dashboard_overview(run: DetectionRun) -> dict:
+    activity = run.activity
+    linked = {event_id for incident in run.incidents.values() for event_id in incident["evidenceIds"]}
+    totals = Counter(event.day for event in activity.events.values())
+    detected_totals = Counter(activity.events[event_id].day for event_id in linked)
+    volume = Counter()
+    detected_volume = Counter()
+    for transfer in activity.transfers:
+        volume[transfer.event.day] += transfer.size
+        if transfer.event.id in run.transfer_ids:
+            detected_volume[transfer.event.day] += transfer.size
+    start, end = min(totals), max(totals)
+    dates = (start + timedelta(days=offset) for offset in range((end - start).days + 1))
+    return {
+        "synthetic": True, "dateStart": start.isoformat(), "dateEnd": end.isoformat(), "counts": activity.counts,
+        "totalEvents": len(activity.events), "totalIncidents": len(run.incidents), "scannedAt": run.scanned_at,
+        "totalIncidentBytes": sum(detected_volume.values()),
+        "series": [{"date": day.isoformat(), "events": totals[day], "incidentEvents": detected_totals[day],
+                    "outboundBytes": volume[day], "incidentBytes": detected_volume[day]} for day in dates],
+        "incidents": [{key: value for key, value in incident.items() if key not in {"events", "evidenceIds", "transferIds"}}
+                      for incident in sorted(run.incidents.values(), key=lambda item: (-item["risk"], item["start"], item["id"]))],
     }
-    return overview, incidents
 
 
-def create_app(data_dir: Path | None = None) -> Flask:
+def create_app(data_dir: Path | None = None, model_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
-    if data_dir is None:
-        configured = os.environ.get("FTO_DATA_DIR")
-        default = PROJECT / "data"
-        data_dir = Path(configured) if configured else (
-            default if all(csv_path(default, table).is_file() for table in SCHEMAS) else default / "sample"
-        )
-    root = Path(data_dir)
+    default = PROJECT / "data"
+    configured = data_dir or os.environ.get("FTO_DATA_DIR")
+    explicit_model = os.environ.get("FTO_MODEL_PATH")
+    settings_path = os.environ.get("FTO_DETECTION_SETTINGS")
+    model_dir = model_dir or default / "detection"
     dist = PROJECT / "frontend" / "dist"
+    candidates = {"sample": ("Demo sample", default / "sample"), "default": ("Default simulation", default),
+                  "testing": ("Testing dataset", default / "testing"), "fresh": ("Fresh evaluation dataset", default / "fresh")}
+    datasets = {key: (label, path) for key, (label, path) in candidates.items()
+                if all(csv_path(path, table).is_file() for table in RAW_TABLES)}
+    active = "default" if "default" in datasets else "sample"
+    if configured:
+        datasets["configured"] = ("Selected dataset", Path(configured))
+        active = "configured"
+    cache = {}
+    lock = Lock()
 
-    @lru_cache(maxsize=1)
-    def data():
-        return load_dashboard(root)
+    def scan(force=False):
+        name = request.args.get("dataset", active)
+        if name not in datasets:
+            raise FileNotFoundError("Requested raw dataset is unavailable.")
+        directory = datasets[name][1]
+        with lock:
+            if force or name not in cache:
+                activity = load_activity(directory)
+                if explicit_model:
+                    model = load_model(Path(explicit_model))
+                else:
+                    # Generate a separate, strictly earlier normal-only baseline for standalone dashboard use.
+                    target = model_dir / f"dashboard-v1-{activity.first_day}.json"
+                    if target.is_file():
+                        model = load_model(target)
+                    else:
+                        normal = generate(SimulationConfig(employees=40, days=28, seed=1729, scenarios=(),
+                                                           start_date=activity.first_day - timedelta(days=28)))
+                        model = train(preprocess(normal))
+                        save_model(model, target)
+                settings = load_settings(Path(settings_path) if settings_path else None)
+                cache[name] = run_detection(activity, model, settings)
+            return cache[name], directory, name
 
     @app.errorhandler(FileNotFoundError)
     def missing_data(_error):
-        return jsonify(error="Dataset unavailable. Generate all six CSVs and restart the Flask server."), 503
+        return jsonify(error="Dataset or model unavailable. Check that the selected dataset has all five raw CSVs."), 503
+
+    @app.errorhandler(ValueError)
+    def invalid_data(error):
+        return jsonify(error=str(error)), 422
+
+    @app.get("/api/datasets")
+    def list_datasets():
+        return jsonify(default=active, options=[{"id": key, "label": label} for key, (label, _) in datasets.items()])
 
     @app.get("/api/overview")
+    @app.post("/api/detect")
     def overview():
-        return jsonify(data()[0])
+        result, _, name = scan(force=request.method == "POST")
+        return jsonify(dict(dashboard_overview(result), dataset=name))
 
     @app.get("/api/incidents/<incident_id>")
     def incident(incident_id):
-        entry = data()[1].get(incident_id)
+        result, _, _ = scan()
+        entry = result.incidents.get(incident_id)
         return jsonify(entry) if entry else (jsonify(error="Incident not found."), 404)
+
+    @app.get("/api/evaluation")
+    def evaluation():
+        result, directory, _ = scan()
+        return jsonify(evaluate(result, directory))
 
     @app.get("/")
     def index():
