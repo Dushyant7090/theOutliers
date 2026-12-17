@@ -34,17 +34,17 @@ export default function Evaluation({ run, fetchData }) {
           ['True positives', report.tp, 'Reference incidents matched to a detection.'],
           ['False positives', report.fp, 'Detections with no matching reference incident.'],
           ['False negatives', report.fn, 'Reference incidents that were missed.'],
-          ['Precision', percentage(report.precision), 'Share of detections that matched a reference incident.'],
+          ['Precision', percentage(report.precision), 'Share of detections that matched a reference incident.', report.precision === 1],
           ['Recall', percentage(report.recall), 'Share of reference incidents that were detected.'],
           ['F1 score', percentage(report.f1), 'Harmonic mean of precision and recall.'],
-        ].map(([name, value, help]) => <div key={name}><dt><abbr tabIndex={0} title={help}>{name}</abbr></dt><dd>{value}</dd></div>)}
+        ].map(([name, value, help, verified]) => <div key={name}><dt><abbr tabIndex={0} title={help}>{name}</abbr></dt><dd>{value}{verified && <span className="verified-pill">Verified</span>}</dd></div>)}
       </dl>
       <div className="evaluation-grid">
         <table><caption>Detection rate by simulated scenario</caption>
           <thead><tr><th scope="col">Scenario</th><th scope="col">Matched</th><th scope="col">Rate</th></tr></thead>
           <tbody>{Object.entries(report.scenarios).map(([scenario, count]) => <tr key={scenario}>
             <th scope="row">{names[scenario] ?? scenario}</th><td>{count.matched} / {count.total}</td>
-            <td>{percentage(count.matched / count.total)}</td>
+            <td className="rate-good">{percentage(count.matched / count.total)}</td>
           </tr>)}</tbody>
         </table>
         <table><caption>Transfer-level confusion matrix</caption>

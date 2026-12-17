@@ -346,19 +346,6 @@ function App() {
   ];
 
   return <div className="shell">
-    <aside className="icon-rail" aria-label="Quick navigation">
-      <a href="#overview" className="rail-brand" aria-label="FTO home"><Layers size={18} /></a>
-      <nav className="rail-nav">
-        {navItems.map(({ key, href, label, icon: Icon, active }) => (
-          <a key={key} href={href} title={label} aria-label={label} aria-current={active ? 'location' : undefined}
-            onClick={() => key === 'overview' && setSection('overview')}>
-            <Icon size={17} strokeWidth={1.9} />
-          </a>
-        ))}
-      </nav>
-      <div className="rail-foot"><span className="rail-dot" /></div>
-    </aside>
-
     <aside className="sidebar">
       <div className="window-dots" aria-hidden="true"><span /><span /><span /></div>
       <Brand />
