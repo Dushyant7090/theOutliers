@@ -2,6 +2,45 @@
 
 FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard shows activity, detected incidents, and an optional evaluation against the simulator's reference labels. The generator and detector also run from Python without starting Flask.
 
+## Checkpoint 2 · Email Security
+
+Open **Email Security** to submit a real email. **Paste Email** accepts the subject and body, with optional sender, recipient, Reply-To and headers. **Upload Email File** accepts an original `.eml` export. **Raw Email** accepts the full message source. In your mail client, look for **Show original**, **View source**, **Download message**, or **Save as**. The email analyzer operates independently of the corporate activity simulator.
+
+The backend parses MIME with Python's standard email library and presents body text, links and attachment metadata. The 2 MiB request limit, bounded text and MIME depth limit apply locally. It never retrieves link targets or remote images and does not execute or extract attachments. The link checks use an offline Public Suffix List snapshot. Sender and Reply-To differences contribute context. Reported SPF, DKIM and DMARC values stay unverified even when a submitted header names a known provider. [Authentication-Results trust model](https://www.rfc-editor.org/rfc/rfc8601.html) · [Public Suffix List](https://publicsuffix.org/)
+
+Configure trusted domains and addresses under **Trusted domains and identities**. The analyzer combines organization and directory comparisons, URL and attachment metadata, reported authentication failures, text indicators and the fitted content classifier. The strongest finding in each group contributes up to that group's cap. **Likely phishing** requires a strong corroborating indicator and the configured risk threshold. With no model, the API reports that content scoring is unavailable and returns static findings. Set `FTO_EMAIL_SETTINGS` to a local JSON file to override the thresholds, group caps or content-model weight in `email_security/analysis.py`.
+
+### Research corpus and model
+
+The acquisition command downloads two checksum-pinned text CSVs from the public mirror of Champa, Rabbi and Zibran's Phishing Email Curated Datasets. It uses Nazario phishing and legitimate comparison records and holds out SpamAssassin legitimate messages for a different-source negative test. SpamAssassin positive rows are excluded because spam labels alone cannot establish phishing. The mirror documents CC BY 4.0 attribution for the curated release. Underlying messages may contain personal data and retain source-specific restrictions. Keep the corpora and local model artifacts private. [Original dataset record](https://zenodo.org/records/8339691) · [Mirror schema, checksums and license](https://huggingface.co/datasets/kudzaiprichard/aura-phishing-email-corpus)
+
+The fitter uses subject/body content, word and character TF-IDF and balanced logistic regression. Normalized email addresses and URL values, numeric identifiers and common transport header lines are removed or replaced before vectorization. Exact and near-duplicate filtering runs across both splits before training; the test positives are held-out Nazario records, not an independent modern phishing corpus. The model and vocabulary are exported to JSON under `data/email/`, with a separate test evaluation file. Flask loads the model lazily and reuses it for inference.
+
+```powershell
+python -m pip install -r requirements.txt -r requirements-email-training.txt
+python -m email_security --download
+npm --prefix frontend ci
+npm --prefix frontend run build
+python -m flask --app app run
+```
+
+The default fitter uses scikit-learn. If host application control blocks its native extension, `python -m email_security --download --backend scipy` explicitly fits a real TF-IDF and logistic regression model using SciPy instead. The local verification used SciPy because Windows Application Control rejected scikit-learn's native `_cyutility` module.
+
+The verified run used **2,633 training** and **4,082 held-out** messages. The evaluation used subject and body only because the research records lack complete MIME and trusted authentication metadata. Standalone scoring used a 0.5 threshold, and combined scoring counted suspicious or likely phishing as flagged.
+
+| Held-out result | TP | TN | FP | FN | Precision | Recall | F1 | Accuracy |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Standalone content model | 320 | 3,753 | 8 | 1 | 97.56% | 99.69% | 98.61% | 99.78% |
+| Combined analyzer | 316 | 3,757 | 4 | 5 | 98.75% | 98.44% | 98.60% | 99.78% |
+
+Source, age and message-style differences can influence these results. They do not estimate accuracy on today's inbox traffic.
+
+### Local history and investigations
+
+By default, the analysis result is returned to the browser without saving the submission. Opt in to keep the verdict, subject, sender and indicator summaries in local SQLite history. A separate checkbox retains the message text and technical evidence. Saved suspicious emails can use the existing investigation statuses, notes, conclusions and JSON export. Deleting a saved analysis removes its investigation notes. The application is designed for local use and has no multi-user authentication. The `/api/email/` routes cover analysis, upload, configuration, history, result retrieval, evaluation and model status.
+
+Without a separate observed activity record, Email Security reports that no related corporate activity is available. Operators can configure `FTO_EMAIL_ACTIVITY_LINKS` as a local JSON map keyed by SHA-256 of the original submitted bytes. Each entry requires `message_id`, `recipient`, the existing activity `dataset`, `incident_id` and an observed supporting `event_id`. FTO verifies the file hash, Message-ID, recipient, and matching employee and evidence references before showing a link. The link represents a recorded association. Keep the mapping under the same control as the source activity records.
+
 ## Setup and execution
 
 Use Python 3.14 for the pinned simulator version and Node.js 22.12 or newer for the dashboard.

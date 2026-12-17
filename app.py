@@ -12,6 +12,7 @@ from detection.model import load_model, save_model, train
 from detection.pipeline import DetectionRun, run_detection
 from detection.preprocess import RAW_TABLES, load_activity, preprocess
 from detection.rules import load_settings
+from email_security.api import register as register_email
 from simulator.config import SimulationConfig
 from simulator.generate import generate
 from simulator.validation import csv_path
@@ -50,7 +51,7 @@ def dashboard_overview(run: DetectionRun) -> dict:
     }
 
 
-def create_app(data_dir: Path | None = None, model_dir: Path | None = None) -> Flask:
+def create_app(data_dir: Path | None = None, model_dir: Path | None = None, email_dir: Path | None = None) -> Flask:
     app = Flask(__name__, static_folder=None)
     default = PROJECT / "data"
     configured = data_dir or os.environ.get("FTO_DATA_DIR")
@@ -70,8 +71,8 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None) -> F
     cache = {}
     lock = Lock()
 
-    def scan(force=False):
-        name = request.args.get("dataset", active)
+    def scan(force=False, dataset=None):
+        name = dataset or request.args.get("dataset", active)
         if name not in datasets:
             raise FileNotFoundError("Requested raw dataset is unavailable.")
         directory = datasets[name][1]
@@ -159,4 +160,20 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None) -> F
     def assets(asset):
         return send_from_directory(dist / "assets", asset)
 
+    def related_lookup(link):
+        dataset = link.get("dataset")
+        if not isinstance(dataset, str) or dataset not in datasets:
+            return None
+        result, _, _ = scan(dataset=dataset)
+        incident = result.incidents.get(link.get("incident_id", ""))
+        event = result.activity.events.get(link.get("event_id", ""))
+        if not incident or not event or event.id not in incident["evidenceIds"]:
+            return None
+        employee = result.activity.employees[event.row["employee_id"]]
+        if employee["email"].casefold() != str(link.get("recipient", "")).casefold():
+            return None
+        return {"dataset": dataset, "incident_id": incident["id"], "title": incident["title"],
+                "event_id": event.id, "basis": "A configured activity observation references these exact email bytes and this evidence event."}
+
+    register_email(app, email_dir or Path(os.environ.get("FTO_EMAIL_DIR", default / "email")), workflow, related_lookup)
     return app

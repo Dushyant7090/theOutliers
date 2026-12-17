@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity, ArrowRight, ArrowUpRight, CalendarDays, ChevronRight, CircleHelp,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import LeakCharts from './LeakCharts';
 import Evaluation from './Evaluation';
+import EmailSecurity, { EmailEvaluation } from './EmailSecurity';
 import { bytes, dayLabel, number } from './format';
 import './styles.css';
 
@@ -29,7 +30,7 @@ const datasetNames = {
   network_logs: 'Network traffic', email_logs: 'Email activity',
 };
 const times = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
-const sections = { overview: 'Security overview', investigations: 'Investigations', sources: 'Data Sources', performance: 'Detection Performance' };
+const sections = { overview: 'Security overview', investigations: 'Investigations', email: 'Email Security', sources: 'Data Sources', performance: 'Detection Performance' };
 const levels = ['Critical', 'High', 'Medium', 'Low'];
 const currentSection = () => Object.hasOwn(sections, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
 const timeLabel = (value) => times.format(new Date(value));
@@ -121,13 +122,13 @@ function describe(event) {
   return event.destination_host + ' · ' + bytes(event.bytes_sent) + ' sent';
 }
 
-function Workflow({ detail, dataset }) {
+function Workflow({ detail, dataset, endpoint }) {
   const [form, setForm] = useState(detail.investigation);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [failed, setFailed] = useState(false);
-  const route = '/api/incidents/' + detail.id;
-  const query = '?dataset=' + encodeURIComponent(dataset);
+  const route = endpoint || '/api/incidents/' + detail.id;
+  const query = dataset ? '?dataset=' + encodeURIComponent(dataset) : '';
   async function save(event) {
     event.preventDefault();
     setSaving(true);
@@ -249,6 +250,8 @@ function App() {
   const [datasets, setDatasets] = useState([]);
   const [dataset, setDataset] = useState('');
   const [running, setRunning] = useState(false);
+  const pendingRelated = useRef(null);
+  const isEmail = section === 'email';
 
   useEffect(() => {
     const sync = () => { setSection(currentSection()); window.scrollTo({ top: 0, behavior: 'instant' }); };
@@ -266,17 +269,19 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!dataset) return;
+    if (!dataset || isEmail) return;
     const abort = new AbortController();
     setOverview(null);
     setSelected(null);
     setError('');
     fetchData('/api/overview?dataset=' + encodeURIComponent(dataset), abort.signal).then((data) => {
       setOverview(data);
-      setSelected(data.incidents[0]?.id || null);
+      const linked = pendingRelated.current;
+      pendingRelated.current = null;
+      setSelected(data.incidents.some((incident) => incident.id === linked) ? linked : data.incidents[0]?.id || null);
     }).catch((failure) => { if (!abort.signal.aborted) setError(failure.message); });
     return () => abort.abort();
-  }, [dataset, attempt]);
+  }, [dataset, attempt, isEmail]);
 
   useEffect(() => {
     if (section !== 'investigations' || !selected || !overview) return;
@@ -314,6 +319,13 @@ function App() {
     location.hash = 'investigations';
   }
 
+  function openRelated(related) {
+    pendingRelated.current = related.incident_id;
+    setDrilldown(null);
+    setDataset(related.dataset);
+    location.hash = 'investigations';
+  }
+
   const severity = Object.fromEntries(levels.map((level) => [level, overview?.incidents.filter((item) => item.severity === level).length ?? 0]));
   const priority = severity.Critical + severity.High;
   return <div className="shell">
@@ -322,21 +334,24 @@ function App() {
       <nav aria-label="Workspace">
         <a href="#overview" aria-current={section === 'overview' ? 'location' : undefined} onClick={() => setSection('overview')}><LayoutDashboard size={17} /> Overview</a>
         <a href="#investigations" aria-current={section === 'investigations' ? 'location' : undefined}><GitFork size={17} /> Investigations</a>
+        <a href="#email" aria-current={isEmail ? 'location' : undefined}><Mail size={17} /> Email Security</a>
         <a href="#sources" aria-current={section === 'sources' ? 'location' : undefined}><Database size={17} /> Data Sources</a>
         <a href="#performance" aria-current={section === 'performance' ? 'location' : undefined}><Activity size={17} /> Detection Performance</a>
       </nav>
-      <div className="sidebar-foot"><span className="status-dot" /><div><strong>Synthetic dataset</strong><small>All activity is simulated</small></div></div>
+      <div className="sidebar-foot"><span className="status-dot" /><div><strong>{isEmail ? 'Local analysis' : 'Synthetic dataset'}</strong>
+        <small>{isEmail ? 'Submitted emails stay here' : 'Corporate activity is simulated'}</small></div></div>
     </aside>
     <main>
       <div className="content">
-        <header className="page-heading"><div><h1>{sections[section]}</h1><p>Simulated corporate activity</p></div>
-          <div className="workspace-actions">
+        <header className="page-heading"><div><h1>{sections[section]}</h1><p>{isEmail ? 'Review a real email for phishing and impersonation indicators.' : 'Simulated corporate activity'}</p></div>
+          {!isEmail && <div className="workspace-actions">
             <label>Dataset<select value={dataset} disabled={running || !datasets.length} onChange={(event) => setDataset(event.target.value)}>
               {datasets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select></label>
             <button className="run-button" disabled={!dataset || running || (!overview && !error)} onClick={rerun}><Play size={15} />{running ? 'Running detection…' : 'Run Detection'}</button>
-          </div>
+          </div>}
         </header>
+        {isEmail ? <EmailSecurity Workflow={Workflow} openRelated={openRelated} /> : <>
         {error && <div className="panel placeholder" role="alert">{error} {dataset && <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}</div>}
         {running && <p className="run-status" role="status">Analyzing raw activity and rebuilding incident evidence…</p>}
         {!overview ? (!error && <div className="panel placeholder" role="status">Analyzing the selected dataset…</div>)
@@ -357,12 +372,12 @@ function App() {
               <div className="severity-list">{levels.map((level) => <span key={level} className={level.toLowerCase()}>{level} <strong>{severity[level]}</strong></span>)}</div>
             </section>
             <LeakCharts overview={overview} onOpen={openInvestigations} />
-          </> : section === 'investigations' ? <div className="investigations-layout">
+          </> : section === 'investigations' ? <><p className="section-link"><a href="#email" className="report-link">Open saved email investigations</a></p><div className="investigations-layout">
             <IncidentQueue key={overview.dataset + JSON.stringify(drilldown)} incidents={overview.incidents}
               selected={selected} onSelect={setSelected} initialFilters={drilldown} />
             <IncidentFlow key={selected} detail={detail?.id === selected ? detail : null} dataset={overview.dataset} loading={Boolean(selected && loading)} error={selected ? detailError : ''}
               onRetry={() => setDetailAttempt(detailAttempt + 1)} />
-          </div> : section === 'sources' ?
+          </div></> : section === 'sources' ?
             <section className="panel dataset" id="dataset">
               <div className="panel-heading"><div><h2>Dataset</h2><p>CSV records in the selected synthetic dataset</p></div><Database size={18} /></div>
               <div className="dataset-counts">
@@ -370,7 +385,9 @@ function App() {
               </div>
               <div className="dataset-note"><CircleHelp size={15} /> Detection uses the five raw CSVs. Dates and times are shown in UTC+05:30.</div>
             </section>
-          : <Evaluation key={overview.dataset} run={overview} fetchData={fetchData} />}
+          : <><h2 className="section-link">Checkpoint 1 · Data Leak Detection</h2><Evaluation key={overview.dataset} run={overview} fetchData={fetchData} /></>}
+        {section === 'performance' && <EmailEvaluation />}
+        </>}
       </div>
     </main>
   </div>;

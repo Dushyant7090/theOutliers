@@ -26,6 +26,10 @@ class Investigations:
                                    (incident_id,)).fetchone()
         return dict(row) if row else {"status": "Open", "notes": "", "conclusion": "", "updatedAt": None}
 
+    def delete(self, incident_id):
+        with closing(self.connect()) as database, database:
+            database.execute("DELETE FROM investigations WHERE incident_id=?", (incident_id,))
+
     def save(self, incident_id, payload):
         status, notes, conclusion = (payload.get(field) for field in ("status", "notes", "conclusion"))
         if status not in STATUSES or any(not isinstance(value, str) or len(value) > 12000 for value in (notes, conclusion)):
