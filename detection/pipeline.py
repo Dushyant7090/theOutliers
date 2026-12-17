@@ -60,8 +60,11 @@ def run_detection(activity: Activity, model: Model, settings: Settings = Setting
         session_ids = {event.row["session_id"] for event in timeline}
         anomaly = max(scores[session] for session in session_ids)
         rules = sorted({signal.rule for signal in group}, key=lambda rule: (-settings.rule_weights[rule], rule))
-        risk = min(100, round(settings.rule_weights[rules[0]] + settings.extra_rule_points * (len(rules) - 1)
-                              + settings.anomaly_points * anomaly))
+        base = settings.rule_weights[rules[0]]
+        additional = settings.extra_rule_points * (len(rules) - 1)
+        anomaly_points = settings.anomaly_points * anomaly
+        raw_risk = round(base + additional + anomaly_points)
+        risk = min(100, raw_risk)
         severity = ("Low", "Medium", "High", "Critical")[sum(risk >= limit for limit in settings.severity_thresholds)]
         employee = activity.employees[timeline[0].row["employee_id"]]
         incident_id = str(uuid5(NAMESPACE_URL, "fto:" + ",".join(sorted(transfers))))
@@ -72,8 +75,11 @@ def run_detection(activity: Activity, model: Model, settings: Settings = Setting
             "events": [event.as_json() for event in timeline], "eventCount": len(timeline),
             "evidenceIds": [event.id for event in timeline], "transferIds": sorted(transfers),
             "destinations": sorted({transfer.destination for transfer in transfers.values()}),
+            "transferDays": sorted({transfer.event.day.isoformat() for transfer in transfers.values()}),
             "bytes": sum(transfer.size for transfer in transfers.values()), "sessionCount": len(session_ids),
             "risk": risk, "severity": severity, "anomalyScore": round(anomaly, 4), "rules": rules,
+            "riskBreakdown": {"base": base, "additional": additional, "anomaly": round(anomaly_points, 4),
+                              "beforeCap": raw_risk, "weights": {rule: settings.rule_weights[rule] for rule in rules}},
             "reasons": list(dict.fromkeys(signal.reason for signal in group)),
         }
         detected.update(transfers)

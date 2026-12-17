@@ -167,6 +167,7 @@ def test_dashboard_endpoints(small_config, small, tmp_path):
     assert summary["synthetic"] and summary["totalIncidents"] == 5
     assert summary["totalEvents"] == sum(summary["counts"][table] for table in ACTIVITY_TABLES)
     assert summary["totalIncidentBytes"] == sum(point["incidentBytes"] for point in summary["series"])
+    assert summary["totalIncidentBytes"] == sum(destination["bytes"] for destination in summary["destinations"])
     for incident in summary["incidents"]:
         response = client.get(f"/api/incidents/{incident['id']}")
         assert response.status_code == 200
@@ -175,6 +176,16 @@ def test_dashboard_endpoints(small_config, small, tmp_path):
         assert [event["timestamp"] for event in events] == sorted(event["timestamp"] for event in events)
         assert set(event["event_id"] for event in events) <= set().union(*(small[table]["event_id"] for table in ACTIVITY_TABLES))
         assert 0 <= response.get_json()["risk"] <= 100
+        assert response.get_json()["risk"] == min(100, response.get_json()["riskBreakdown"]["beforeCap"])
+    saved_id = summary["incidents"][0]["id"]
+    record = {"status": "Investigating", "notes": "Review approvals", "conclusion": "Pending review"}
+    assert client.put(f"/api/incidents/{saved_id}/investigation", json=record).status_code == 200
+    assert client.put(f"/api/incidents/{saved_id}/investigation", json=dict(record, status="other")).status_code == 422
+    reopened_client = create_app(tmp_path, tmp_path / "models").test_client()
+    report = reopened_client.get(f"/api/incidents/{saved_id}/report")
+    assert report.status_code == 200 and "attachment" in report.headers["Content-Disposition"]
+    assert record.items() <= report.get_json()["investigation"].items()
+    assert report.get_json()["evidenceIds"]
     assert client.get("/api/evaluation").get_json()["tp"] == 5
     csv_path(tmp_path, "ground_truth").unlink()
     regenerated = client.post("/api/detect")

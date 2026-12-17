@@ -7,6 +7,7 @@ from threading import Lock
 from flask import Flask, jsonify, request, send_from_directory
 
 from detection.evaluation import evaluate
+from detection.investigations import Investigations
 from detection.model import load_model, save_model, train
 from detection.pipeline import DetectionRun, run_detection
 from detection.preprocess import RAW_TABLES, load_activity, preprocess
@@ -26,18 +27,24 @@ def dashboard_overview(run: DetectionRun) -> dict:
     detected_totals = Counter(activity.events[event_id].day for event_id in linked)
     volume = Counter()
     detected_volume = Counter()
+    destinations = Counter()
+    transfer_counts = Counter()
     for transfer in activity.transfers:
         volume[transfer.event.day] += transfer.size
         if transfer.event.id in run.transfer_ids:
             detected_volume[transfer.event.day] += transfer.size
+            transfer_counts[transfer.event.day] += 1
+            destinations[transfer.destination] += transfer.size
     start, end = min(totals), max(totals)
     dates = (start + timedelta(days=offset) for offset in range((end - start).days + 1))
     return {
         "synthetic": True, "dateStart": start.isoformat(), "dateEnd": end.isoformat(), "counts": activity.counts,
         "totalEvents": len(activity.events), "totalIncidents": len(run.incidents), "scannedAt": run.scanned_at,
         "totalIncidentBytes": sum(detected_volume.values()),
+        "destinations": [{"host": host, "bytes": size} for host, size in destinations.most_common()],
         "series": [{"date": day.isoformat(), "events": totals[day], "incidentEvents": detected_totals[day],
-                    "outboundBytes": volume[day], "incidentBytes": detected_volume[day]} for day in dates],
+                    "outboundBytes": volume[day], "incidentBytes": detected_volume[day],
+                    "incidentTransfers": transfer_counts[day]} for day in dates],
         "incidents": [{key: value for key, value in incident.items() if key not in {"events", "evidenceIds", "transferIds"}}
                       for incident in sorted(run.incidents.values(), key=lambda item: (-item["risk"], item["start"], item["id"]))],
     }
@@ -50,6 +57,7 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None) -> F
     explicit_model = os.environ.get("FTO_MODEL_PATH")
     settings_path = os.environ.get("FTO_DETECTION_SETTINGS")
     model_dir = model_dir or default / "detection"
+    workflow = Investigations(model_dir / "investigations.sqlite3")
     dist = PROJECT / "frontend" / "dist"
     candidates = {"sample": ("Demo sample", default / "sample"), "default": ("Default simulation", default),
                   "testing": ("Testing dataset", default / "testing"), "fresh": ("Fresh evaluation dataset", default / "fresh")}
@@ -106,9 +114,35 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None) -> F
 
     @app.get("/api/incidents/<incident_id>")
     def incident(incident_id):
-        result, _, _ = scan()
+        result, directory, _ = scan()
         entry = result.incidents.get(incident_id)
-        return jsonify(entry) if entry else (jsonify(error="Incident not found."), 404)
+        if not entry:
+            return jsonify(error="Incident not found."), 404
+        return jsonify(dict(entry, investigation=workflow.get(workflow_key(directory, entry))))
+
+    def workflow_key(directory, entry):
+        return "\n".join((str(directory.resolve()), entry["id"], entry["start"]))
+
+    @app.put("/api/incidents/<incident_id>/investigation")
+    def save_investigation(incident_id):
+        result, directory, _ = scan()
+        entry = result.incidents.get(incident_id)
+        if not entry:
+            return jsonify(error="Incident not found."), 404
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            raise ValueError("Provide investigation status, notes and conclusion.")
+        return jsonify(workflow.save(workflow_key(directory, entry), payload))
+
+    @app.get("/api/incidents/<incident_id>/report")
+    def investigation_report(incident_id):
+        result, directory, _ = scan()
+        entry = result.incidents.get(incident_id)
+        if not entry:
+            return jsonify(error="Incident not found."), 404
+        response = jsonify(dict(entry, investigation=workflow.get(workflow_key(directory, entry)), synthetic=True))
+        response.headers["Content-Disposition"] = f'attachment; filename="fto-investigation-{incident_id}.json"'
+        return response
 
     @app.get("/api/evaluation")
     def evaluation():
