@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Activity, LockKeyhole, Radio, ShieldAlert, Unlock } from 'lucide-react';
 
-const localTime = new Intl.DateTimeFormat('en-IN', {
+import { bytes } from './format';
+
+export const localTime = new Intl.DateTimeFormat('en-IN', {
   timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'medium',
 });
 const human = (value) => value.replaceAll('_', ' ');
 const actionStates = new Set(['blocked', 'contained', 'restored']);
 
-async function liveRequest(path, body, signal) {
+export async function liveRequest(path, body, signal) {
   const response = await fetch('/api/live/' + path, {
     signal, ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
   });
@@ -16,11 +18,32 @@ async function liveRequest(path, body, signal) {
   return result;
 }
 
+export function useLiveData(path) {
+  const [result, setResult] = useState({});
+  useEffect(() => {
+    if (!path) return;
+    const abort = new AbortController();
+    let timer;
+    async function refresh() {
+      try {
+        const data = await liveRequest(path, undefined, abort.signal);
+        if (!abort.signal.aborted) setResult({ path, data });
+      } catch (error) {
+        if (!abort.signal.aborted) setResult((old) => ({ path, error: error.message, data: old.path === path ? old.data : null }));
+      }
+      if (!abort.signal.aborted) timer = setTimeout(refresh, 2000);
+    }
+    refresh();
+    return () => { abort.abort(); clearTimeout(timer); };
+  }, [path]);
+  return result.path === path ? result : {};
+}
+
 export function useLivePortal() {
   const [state, setState] = useState(null);
   const [offline, setOffline] = useState(false);
   const [notices, setNotices] = useState([]);
-  const seen = useRef(new Map());
+  const seen = useRef(null);
 
   useEffect(() => {
     let disposed = false;
@@ -30,7 +53,7 @@ export function useLivePortal() {
       try {
         const result = await liveRequest('state', undefined, request.signal);
         if (disposed) return;
-        const next = result.alerts.filter((item) => item.status !== 'dismissed' && seen.current.get(item.id) !== item.severity);
+        const next = !seen.current ? [] : result.alerts.filter((item) => item.status !== 'dismissed' && seen.current.get(item.id) !== item.severity);
         seen.current = new Map(result.alerts.map((item) => [item.id, item.severity]));
         setState(result);
         setOffline(false);
@@ -70,41 +93,111 @@ function EventTable({ rows }) {
         ? event.metadata.attempted_email : event.employee_id}</small></td>
       <td>{human(event.event_type)}{event.technical_violation && <small title={event.technical_violation.reason}>
         {human(event.technical_violation.vector)} · {event.technical_violation.tag}</small>}</td>
-      <td>{event.resource}</td>
-      <td>{event.device_managed ? 'Managed' : 'Unmanaged'}<small>{event.ip_address}</small></td>
+      <td>{event.resource}{event.outbound && <small>{event.outbound.result} · {bytes(event.outbound.bytes)}
+        {event.external_destination && ' · ' + event.external_destination}</small>}</td>
+      <td>{event.metadata.device_posture === 'unknown' ? 'Unknown' : event.device_managed ? 'Managed' : 'Unmanaged'}<small>{event.ip_address}</small></td>
       <td>{event.risk_delta > 0 ? '+' : ''}{event.risk_delta}</td>
       <td><span className={'severity-pill ' + (actionStates.has(event.status) ? 'medium' : 'low')}>{event.status}</span></td>
     </tr>)}</tbody>
   </table></div>;
 }
 
-function Evidence({ alert }) {
+function Evidence({ alert, inCase = false }) {
   const tags = [...new Set(alert.rules.flatMap((rule) => rule.tags))];
   return <>
     <div className="live-tags">
       {tags.map((tag) => <span key={tag}>{tag}</span>)}
       {alert.context.map((context) => <span key={context}>{context}</span>)}
     </div>
-    <h3>Why it was flagged</h3>
+    {!!alert.rules.length && <h3>Why it was flagged</h3>}
     <ul>{alert.rules.map((rule) => <li key={rule.id}>{rule.reason} <small>+{rule.points} per hit
       {rule.hits > 1 ? ' · ' + rule.hits + ' hits' : ''}</small>
       {alert.timeline.some((event) => event.technical_violation?.vector === rule.id) &&
         <small> · {human(rule.id)}</small>}</li>)}</ul>
-    <details><summary>Session timeline · {alert.timeline.length} events</summary>
+    {!inCase && <details><summary>Session timeline · {alert.timeline.length} events</summary>
       <EventTable rows={[...alert.timeline].sort((a, b) => a.observed_at.localeCompare(b.observed_at) || a.sequence - b.sequence)} />
-    </details>
+    </details>}
   </>;
 }
 
-export function LiveInvestigations({ cases = [] }) {
-  if (!cases.length) return null;
-  return <section className="panel live-investigations">
-    <div className="panel-heading"><h2>Live Portal investigations</h2><span className="count-pill">{cases.length}</span></div>
-    {cases.map((item) => <details key={item.investigation_id} className="live-case">
-      <summary>{item.employee_name} · {item.employee_id} · {item.severity} {item.risk}/100</summary>
-      <p>{item.department} · {item.containment}</p><Evidence alert={item} />
+function CaseTimeline({ detail }) {
+  const [mode, setMode] = useState('All');
+  const evidenceIds = new Set(detail.rules.flatMap((rule) => rule.evidence_ids));
+  const rows = detail.timeline.filter((event) => mode === 'All' || (mode === 'Transfers'
+    ? event.outbound : evidenceIds.has(event.event_id) || event.status === 'blocked'));
+  return <div className="case-history">
+    <div className="panel-heading"><h3>Evidence timeline</h3>
+      <div className="live-filters">{['All', 'Flagged', 'Transfers'].map((name) =>
+        <button key={name} className="secondary-button" aria-pressed={mode === name} onClick={() => setMode(name)}>{name}</button>)}</div>
+    </div>
+    {!rows.length && <p className="placeholder">No matching events.</p>}
+    {rows.map((event) => <details key={event.event_id} className={'event-line' + (evidenceIds.has(event.event_id) ? ' hit' : '')}>
+      <summary><span>{localTime.format(new Date(event.observed_at))}</span>
+        <strong>{human(event.event_type)} · {event.status}</strong>
+        <small>{event.resource} · {event.ip_address}{event.outbound && ' · ' + bytes(event.outbound.bytes) + ' sent'}
+          {event.external_destination && ' → ' + event.external_destination}</small></summary>
+      <dl className="case-facts">
+        <div><dt>Event ID</dt><dd>{event.event_id}</dd></div>
+        <div><dt>Session</dt><dd>{event.session_id}</dd></div>
+        <div><dt>Classification</dt><dd>{event.classification}</dd></div>
+        <div><dt>Risk</dt><dd>{event.risk}/100 · +{event.risk_delta}</dd></div>
+        <div><dt>Client</dt><dd>{event.metadata.user_agent || 'Unavailable'}</dd></div>
+        {event.outbound && <div><dt>Destination</dt><dd>{event.outbound.destination} · {event.outbound.result}</dd></div>}
+        {event.metadata.policy_decision && <div><dt>Share policy</dt><dd>{event.metadata.policy_decision} · {bytes(event.outbound?.requested)} requested</dd></div>}
+        {event.technical_violation && <div><dt>Policy</dt><dd>{event.technical_violation.reason}</dd></div>}
+      </dl>
     </details>)}
-  </section>;
+  </div>;
+}
+
+export function LiveInvestigations({ live, caseId, Workflow, inspect }) {
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
+  const cases = live.state?.investigations || [];
+  const filtered = cases.filter((item) => (!status || item.workflow_status === status) &&
+    [item.employee_name, item.employee_id, item.department, item.session_id, item.investigation_id].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const selected = caseId || filtered[0]?.investigation_id;
+  const path = selected && 'cases/' + encodeURIComponent(selected);
+  const { data: detail, error } = useLiveData(path);
+  const addresses = [...new Set(detail?.timeline.filter((e) => e.metadata.user_agent || e.location !== 'Portal service').map((e) => e.ip_address))];
+  const current = live.state?.alerts.find((alert) => alert.id === detail?.id);
+  return <div className="portal-cases">
+    <section className="panel portal-list">
+      <div className="panel-heading"><h2>Portal cases</h2><span className="count-pill">{filtered.length}</span></div>
+      <input type="search" aria-label="Find a case" placeholder="Employee, case or session" value={search}
+        onChange={(e) => { setSearch(e.target.value); location.hash = 'investigations'; }} />
+      <select aria-label="Filter cases by status" value={status} onChange={(e) => { setStatus(e.target.value); location.hash = 'investigations'; }}>
+        <option value="">All statuses</option>{['Open', 'Investigating', 'Resolved', 'False alarm'].map((s) => <option key={s}>{s}</option>)}
+      </select>
+      {filtered.map((item) => <a key={item.investigation_id} href={'#investigations/' + item.investigation_id}
+        aria-current={selected === item.investigation_id ? 'true' : undefined}>
+        <strong>{item.employee_name}</strong><small>{item.employee_id} · {item.department}</small>
+        <span>{item.severity} · {item.risk}/100</span> <span>{item.workflow_status}</span>
+        <small>{localTime.format(new Date(item.escalated_at))}</small>
+      </a>)}
+      {!filtered.length && <p className="placeholder">{live.offline ? 'FTO unavailable.' : 'No matching cases.'}</p>}
+    </section>
+    <section className="panel case-detail live-case">
+      {error && <p role="alert">{error}</p>}
+      {!detail && !error && <div className="placeholder">{selected || !live.state && !live.offline ? 'Loading evidence…' :
+        <>Open a transfer from <a className="report-link" href="#overview">Overview</a> or escalate an alert in <a className="report-link" href="#live">Live Access Monitor</a>.</>}</div>}
+      {detail && <>
+        <div className="panel-heading"><div><h2>{detail.employee_name}</h2>
+          <p>{detail.employee_id} · {detail.department} · {detail.workflow_status}</p></div>
+          <span className={'evidence-pill ' + detail.severity.toLowerCase()}>{detail.severity} · {detail.risk}/100</span></div>
+        <dl className="case-facts">
+          <div><dt>IP addresses</dt><dd>{addresses.join(', ') || 'Unavailable'}</dd></div>
+          <div><dt>Sent in evidence</dt><dd>{bytes(detail.outbound_bytes)}</dd></div>
+          <div><dt>Session</dt><dd>{detail.session_id}</dd></div>
+          <div><dt>Latest recorded action</dt><dd>{detail.containment}</dd></div>
+        </dl>
+        {current && <button className="secondary-button" onClick={() => inspect(current.id)}>Review containment</button>}
+        <Evidence alert={detail} inCase />
+        <CaseTimeline detail={detail} key={'timeline-' + selected} />
+        <Workflow key={selected} detail={detail} endpoint={'/api/live/' + path} />
+      </>}
+    </section>
+  </div>;
 }
 
 export default function LiveAccess({ live, focusedAlert }) {
@@ -131,18 +224,17 @@ export default function LiveAccess({ live, focusedAlert }) {
   }
 
   const counts = state?.counts;
+  const caseLinks = new Map(state?.investigations.map((record) => [record.id, record.investigation_id]));
   const rows = (state?.events || []).filter((event) => filter === 'All' || (filter === 'Flagged only'
     ? ['High', 'Critical'].includes(event.severity) : actionStates.has(event.status)));
   return <div className="live-page">
     <div className="live-controls">
       <p role="status"><span className={'live-dot' + (state?.connected && !offline ? ' connected' : '')} />
-        {state?.connected && !offline ? 'Connected to Northstar Enterprise :8005' : 'Northstar Enterprise disconnected'}</p>
+        {state?.connected && !offline ? 'Connected to Northstar Enterprise' : 'Northstar Enterprise disconnected'}</p>
       <label className="live-switch"><input type="checkbox" checked={state?.auto_contain_critical ?? true}
         disabled={!state || Boolean(busy)}
         onChange={(event) => act('settings', { auto_contain_critical: event.target.checked }, 'Containment setting saved.')} />
         Auto-Lock Critical Threats</label>
-      <button className="secondary-button" type="button" disabled={!state || Boolean(busy)}
-        onClick={() => act('reset', {}, 'Demo reset. Failed sign-in locks still require Unlock Account.')}>Reset Demo</button>
     </div>
     {feedback && <p className="live-feedback" role={error ? 'alert' : 'status'}>{feedback}</p>}
     <div className="metrics">
@@ -166,15 +258,15 @@ export default function LiveAccess({ live, focusedAlert }) {
         <div className="live-actions">
           {item.status === 'contained' ? <button className="secondary-button" type="button" disabled={Boolean(busy)}
             onClick={() => act('unlock/' + encodeURIComponent(item.employee_id), {}, 'Account restored. Sign in again.')}>
-            <Unlock size={14} /> Unlock Account</button> : item.status !== 'dismissed' &&
+            <Unlock size={14} /> Unlock Account</button> : item.status !== 'dismissed' && item.employee_id !== 'UNKNOWN' &&
             <button className="run-button" type="button" disabled={Boolean(busy)}
               onClick={() => act('contain/' + encodeURIComponent(item.employee_id), { alert_id: item.id },
                 (result) => 'Account locked. Sessions terminated: ' + result.terminated_sessions_count + '.')}>
               <LockKeyhole size={14} /> Lock Account &amp; Terminate All Sessions</button>}
-          {state.investigations.some((record) => record.id === item.id)
-            ? <a className="secondary-button" href="#investigations">View investigation</a>
+          {caseLinks.has(item.id)
+            ? <a className="secondary-button" href={'#investigations/' + caseLinks.get(item.id)}>View investigation</a>
             : <button className="secondary-button" type="button" disabled={Boolean(busy)}
-              onClick={() => act('escalate/' + encodeURIComponent(item.id), {}, 'Live Portal case added to Investigations.')}>
+              onClick={() => act('escalate/' + encodeURIComponent(item.id), {}, (result) => { location.hash = 'investigations/' + result.investigation_id; return 'Investigation created.'; })}>
               Escalate to Investigation</button>}
         </div>
       </article>)}

@@ -1,11 +1,20 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const environment = join(root, '.env');
+const shared = join(root, '..', '.env');
+// Load only the integration key from Flask's configuration.
+if (!process.env.CONTAINMENT_SHARED_SECRET && existsSync(shared)) {
+  const key = parseEnv(readFileSync(shared, 'utf8')).CONTAINMENT_SHARED_SECRET;
+  if (key?.length >= 32) process.env.CONTAINMENT_SHARED_SECRET = key;
+}
 if (existsSync(environment)) process.loadEnvFile(environment);
+const { CONTAINMENT_SHARED_SECRET, PORTAL_ACCOUNT_PASSWORDS, PORTAL_APPROVED_SHARE_REFS,
+  PORTAL_SESSION_SECRET, ...uiEnv } = process.env;
 const apiPort = process.env.PORTAL_API_PORT || '8005';
 const uiPort = process.env.PORTAL_UI_PORT || '5175';
 
@@ -18,7 +27,7 @@ const processes = [
   spawn('node', ['node_modules/vite/bin/vite.js', '--port', uiPort, '--host', '127.0.0.1', '--strictPort'], {
     cwd: join(root, 'frontend'),
     stdio: 'inherit',
-    env: { ...process.env, PORTAL_API_PORT: apiPort, PORTAL_UI_PORT: uiPort },
+    env: { ...uiEnv, PORTAL_API_PORT: apiPort, PORTAL_UI_PORT: uiPort },
   }),
 ];
 

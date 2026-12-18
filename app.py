@@ -155,7 +155,14 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None, emai
     def index():
         if not (dist / "index.html").is_file():
             return "Build the dashboard with npm --prefix frontend install and npm --prefix frontend run build.", 503
-        return send_from_directory(dist, "index.html")
+        response = send_from_directory(dist, "index.html")
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'; "
+            "style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'"
+        )
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @app.get("/assets/<path:asset>")
     def assets(asset):
@@ -177,5 +184,6 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None, emai
                 "event_id": event.id, "basis": "A configured activity observation references these exact email bytes and this evidence event."}
 
     register_email(app, email_dir or Path(os.environ.get("FTO_EMAIL_DIR", default / "email")), workflow, related_lookup)
-    register_live(app, [default / "raw" / "employees.csv", default / "sample" / "raw" / "employees.csv"])
+    register_live(app, [default / "raw" / "employees.csv", default / "sample" / "raw" / "employees.csv"],
+                  database=os.environ.get("FTO_LIVE_DB") or model_dir / "live.sqlite3")
     return app

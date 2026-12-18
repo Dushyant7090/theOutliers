@@ -205,7 +205,7 @@ export default function App() {
   async function downloadDocument(docMeta) {
     try {
       await triggerDownload(`/api/documents/${docMeta.id}/download`, docMeta.filename, auth.token);
-      showNotice(`Downloaded ${docMeta.filename} (${(docMeta.bytes_transferred / 1024).toFixed(1)} KiB).`);
+      showNotice(`Downloaded ${docMeta.filename} (${docMeta.bytes_transferred.toLocaleString()} B).`);
     } catch (err) {
       showNotice(err.message);
     }
@@ -223,7 +223,7 @@ export default function App() {
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      showNotice(`Bulk export completed: ${res.file_count} files (${(res.bytes_transferred / 1024).toFixed(1)} KiB).`);
+      showNotice(`Bulk export completed: ${res.file_count} files (${res.bytes_transferred.toLocaleString()} B).`);
     } catch (err) {
       showNotice(err.message);
     }
@@ -466,7 +466,7 @@ export default function App() {
                       <div>
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <ClassificationBadge level={doc.classification} />
-                          <span className="text-[11px] text-slate-400">{(doc.bytes_transferred / 1024).toFixed(0)} KiB</span>
+                          <span className="text-[11px] text-slate-400">{doc.bytes_transferred.toLocaleString()} B</span>
                         </div>
                         <h3 className="text-xs font-semibold text-slate-900">{doc.title}</h3>
                         <p className="text-[11px] text-slate-500 mt-1 line-clamp-2">{doc.summary}</p>
@@ -533,7 +533,7 @@ export default function App() {
                           </td>
                           <td className="px-4 py-3.5"><ClassificationBadge level={doc.classification} /></td>
                           <td className="px-4 py-3.5 text-slate-700">{doc.owner}</td>
-                          <td className="px-4 py-3.5 font-mono text-slate-600">{(doc.bytes_transferred / 1024).toFixed(1)} KiB</td>
+                          <td className="px-4 py-3.5 font-mono text-slate-600">{doc.bytes_transferred.toLocaleString()} B</td>
                           <td className="px-6 py-3.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
                               <button

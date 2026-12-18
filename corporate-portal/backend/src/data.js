@@ -196,7 +196,6 @@ export const DOCUMENTS = [
     owner: 'Ryan Munoz',
     updated_at: '2026-12-15',
     mime: 'text/csv',
-    bytes_transferred: 184320,
     summary: 'Committed and upside enterprise opportunities totaling $19.4M ACV for Q4 closing.',
     content: [
       'account_id,account_name,region,stage,acv_usd,close_date,discount_pct,owner',
@@ -220,7 +219,6 @@ export const DOCUMENTS = [
     owner: 'Ryan Munoz',
     updated_at: '2026-12-12',
     mime: 'text/csv',
-    bytes_transferred: 96256,
     summary: 'Internal-only floor pricing, gross margin thresholds, and maximum VP-approved discount bands.',
     content: [
       'sku,tier_name,list_price_usd,floor_price_usd,gross_margin_pct,approval_required',
@@ -242,7 +240,6 @@ export const DOCUMENTS = [
     owner: 'Ryan Munoz',
     updated_at: '2026-12-10',
     mime: 'text/csv',
-    bytes_transferred: 312400,
     summary: 'Strategic customer contacts, renewal dates, and contract ARR commitments.',
     content: [
       'customer_code,company,primary_contact,contact_email,arr_usd,renewal_date',
@@ -266,7 +263,6 @@ export const DOCUMENTS = [
     owner: 'Abigail Shaffer',
     updated_at: '2026-12-16',
     mime: 'text/csv',
-    bytes_transferred: 245760,
     summary: 'Pre-earnings consolidated revenue projection, EBITDA guidance, and cash reserve schedule.',
     content: [
       'quarter,segment,projected_rev_usd,operating_margin_pct,ebitda_usd,status',
@@ -288,7 +284,6 @@ export const DOCUMENTS = [
     owner: 'Abigail Shaffer',
     updated_at: '2026-12-14',
     mime: 'text/csv',
-    bytes_transferred: 418900,
     summary: 'Departmental payroll outlays, executive equity vesting, and Q4 bonus pool allocations.',
     content: [
       'cost_center,department,headcount,base_payroll_usd,bonus_accrual_usd,equity_grant_usd',
@@ -311,7 +306,6 @@ export const DOCUMENTS = [
     owner: 'Abigail Shaffer',
     updated_at: '2026-12-16',
     mime: 'text/markdown',
-    bytes_transferred: 524288,
     summary: 'Board-restricted acquisition valuation and non-binding LOI structure for Project Horizon.',
     content: [
       '# STRICTLY RESTRICTED — PROJECT HORIZON M&A BRIEFING',
@@ -338,7 +332,6 @@ export const DOCUMENTS = [
     owner: 'Abigail Shaffer',
     updated_at: '2026-12-09',
     mime: 'text/csv',
-    bytes_transferred: 164000,
     summary: 'Approved enterprise vendors, annual spend commitments, and banking remittance verification.',
     content: [
       'vendor_id,vendor_name,category,annual_spend_usd,payment_terms,bank_verified',
@@ -362,7 +355,6 @@ export const DOCUMENTS = [
     owner: 'Noah Rhodes',
     updated_at: '2026-12-13',
     mime: 'text/csv',
-    bytes_transferred: 138240,
     summary: 'Salary ranges, bonus targets, and L3-L8 RSU refresh schedules across all departments.',
     content: [
       'level,track,min_base_inr,mid_base_inr,max_base_inr,target_bonus_pct,rsu_band_usd',
@@ -385,7 +377,6 @@ export const DOCUMENTS = [
     owner: 'Noah Rhodes',
     updated_at: '2026-12-15',
     mime: 'text/csv',
-    bytes_transferred: 204800,
     summary: 'Calibration ratings, promotion readiness, and retention risk flags for senior staff.',
     content: [
       'employee_id,department,rating,promotion_nominated,retention_risk,calibration_note',
@@ -409,7 +400,6 @@ export const DOCUMENTS = [
     owner: 'Cristian Santos',
     updated_at: '2026-12-14',
     mime: 'text/markdown',
-    bytes_transferred: 276480,
     summary: 'Internal VPC peering map, private service endpoints, and zero-trust gateway topology.',
     content: [
       '# Northstar Production Architecture Blueprint (RESTRICTED)',
@@ -432,7 +422,6 @@ export const DOCUMENTS = [
     owner: 'Allison Hill',
     updated_at: '2026-12-16',
     mime: 'text/markdown',
-    bytes_transferred: 147456,
     summary: 'Step-by-step KMS rotation SOP for service tokens, vault secrets, and signing certificates.',
     content: [
       '# API Key & Signing Certificate Rotation SOP',
@@ -442,4 +431,4 @@ export const DOCUMENTS = [
       '4. Never export raw secret manifest files outside corporate office CIDR 10.24.0.0/16.',
     ].join('\n'),
   },
-];
+].map((doc) => ({ ...doc, bytes_transferred: Buffer.byteLength(doc.content, 'utf8') }));

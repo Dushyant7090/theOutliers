@@ -31,40 +31,6 @@ function useResource(path, initial) {
   return [data, error, () => refresh((count) => count + 1)];
 }
 
-export function EmailEvaluation() {
-  const [report, error] = useResource('/evaluation', null);
-  return <section className="panel email-panel">
-    <div className="panel-heading">
-      <div>
-        <h2>Checkpoint 2 · Email Security</h2>
-        <p>{report?.evaluation_scope ? report.evaluation_scope + ' Performance on current email traffic may differ.' : 'Held-out evaluation of email content and combined detection.'}</p>
-      </div>
-    </div>
-    {error && <p role="alert" className="placeholder">{error}</p>}
-    {!report && !error && <p role="status" className="placeholder">Loading held-out results…</p>}
-    {report?.available === false && <p className="placeholder">No email evaluation has been run on this installation.</p>}
-    {report?.nlp && <>
-      <dl className="evaluation-metrics">
-        {[
-          ['Combined precision', pct(report.combined.precision), 'Share of flagged emails that were phishing.'],
-          ['Combined recall', pct(report.combined.recall), 'Share of phishing emails caught.'],
-          ['Combined F1', pct(report.combined.f1), 'Harmonic mean of precision and recall.'],
-          ['Combined accuracy', pct(report.combined.accuracy), 'Overall classification accuracy on held-out corpus.'],
-          ['NLP F1', pct(report.nlp.f1), 'Standalone TF-IDF + Logistic Regression score.'],
-        ].map(([name, value, help]) => <div key={name}><dt><abbr tabIndex={0} title={help}>{name}</abbr></dt><dd>{value}</dd></div>)}
-      </dl>
-      <div className="evaluation-grid">
-        {Object.entries({ nlp: 'Standalone content model', combined: 'Combined analyzer' }).map(([key, label]) =>
-          <table key={key}><caption>{label}</caption><tbody>
-            {Object.entries({precision: 'Precision', recall: 'Recall', f1: 'F1 score', accuracy: 'Accuracy',
-              tp: 'True positives', tn: 'True negatives', fp: 'False positives', fn: 'False negatives'}).map(([field, title]) =>
-              <tr key={field}><th scope="row">{title}</th><td>{field.length === 2 && field !== 'f1' ? report[key][field] : pct(report[key][field])}</td></tr>)}
-          </tbody></table>)}
-      </div>
-    </>}
-  </section>;
-}
-
 function DirectorySettings() {
   const [directory, error] = useResource('/configuration', null);
   const [status, setStatus] = useState('');

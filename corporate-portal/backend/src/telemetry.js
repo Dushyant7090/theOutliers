@@ -6,11 +6,19 @@ const MAX_BUFFER = 500;
 const recentEvents = [];
 const logFile = resolve(process.cwd(), process.env.TELEMETRY_LOG_FILE || './logs/telemetry.jsonl');
 const forwardUrl = (process.env.TELEMETRY_FORWARD_URL || 'http://127.0.0.1:5000/api/events/ingest').trim();
+if (forwardUrl !== 'http://127.0.0.1:5000/api/events/ingest') {
+  throw new Error('Telemetry must target the local FTO ingest endpoint on 127.0.0.1:5000.');
+}
 const secret = process.env.CONTAINMENT_SHARED_SECRET || '';
 export const containmentSecret = secret.length >= 32 ? secret : '';
 const MAX_PENDING = 2000;
 const pending = [];
 let forwarding = false;
+let missed = 0;
+
+export function forwardingStatus() {
+  return { pending: pending.length, missed };
+}
 
 async function forwardEvents() {
   if (forwarding) return;
@@ -28,6 +36,7 @@ async function forwardEvents() {
         });
         if (!response.ok) {
           if (response.status === 400 || response.status === 413 || response.status === 422) {
+            missed += 1;
             console.error('[telemetry] FTO rejected an event kept in telemetry.jsonl:', pending[0].event_id);
           } else {
             throw new Error('FTO returned ' + response.status);
@@ -122,6 +131,8 @@ export function emitTelemetry({
   if (containmentSecret && pending.length < MAX_PENDING) {
     pending.push(event);
     void forwardEvents();
+  } else {
+    missed += 1;
   }
 
   return event;
@@ -129,6 +140,12 @@ export function emitTelemetry({
 
 export function getRecentTelemetry(limit = 100) {
   return recentEvents.slice(0, limit);
+}
+
+function csvField(value) {
+  const text = String(value);
+  const safe = /^[\s]*[=+@-]/.test(text) ? "'" + text : text;
+  return /[",\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
 }
 
 export function toFtoCompatibleCsv() {
@@ -141,13 +158,13 @@ export function toFtoCompatibleCsv() {
     e.metadata?.device_id || '',
     e.event_type,
     e.action,
-    `"${String(e.resource).replace(/"/g, '""')}"`,
+    e.resource,
     e.classification,
     e.status,
     e.device_managed,
     e.ip_address,
     e.bytes_transferred,
     e.external_destination || '',
-  ].join(','));
+  ].map(csvField).join(','));
   return [header, ...rows].join('\n');
 }

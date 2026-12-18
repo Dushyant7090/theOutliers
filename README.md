@@ -1,12 +1,22 @@
 # FTO · Finding the outlie
 
-FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard shows activity, detected incidents, and an optional evaluation against the simulator's reference labels. The generator and detector also run from Python without starting Flask.
+FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard opens on the Northstar portal feed. Synthetic CSV analysis and email checks run separately. The generator and detector also run from Python without starting Flask.
+
+### Security overview and live investigations
+
+Follow the [Northstar setup instructions](corporate-portal/README.md#local-setup) and open [Security overview](http://127.0.0.1:5000/#overview). No simulator command is required for live monitoring. Session and alert state refresh about every second. Transfer totals and open case evidence refresh every two seconds. A disconnected portal can still show recorded transfers. A warning flags queued or missed events reported by the current portal process.
+
+- Choose **Last 1h** or **Last 24h**. The graph uses rolling five-minute or hourly intervals. Select a bar to filter the log, then search by employee, client IP, file or recipient. Totals cover the full time window. Session and alert counts reflect current monitor state.
+- **Data sent** measures UTF-8 file bytes on successfully finished Northstar download, bulk export and audit CSV responses. The count excludes HTTP/JSON overhead, page views, document previews and share requests. It cannot confirm that a client saved the file or forwarded it elsewhere. Northstar makes share policy decisions without sending external email. A share records the requested bytes and destination with zero bytes sent. The local Vite proxy appears as loopback.
+- Three nonempty confidential or restricted file responses for one employee within five minutes add 45 points once per triggering session. Separate sessions can contribute evidence. Event IDs suppress retry duplicates. Repeated requests for the same file count separately. This signal calls for review and does not by itself establish misuse.
+- Select **Investigate** on a transfer or **Escalate to Investigation** on an alert. FTO reuses the case for the same employee and session. Open **Flagged** to see rule evidence or **Transfers** to inspect destinations, then expand an event for identifiers, classification, browser information and policy context. Save notes, status and conclusion before downloading the JSON report. An unknown-email alert can be investigated without any account lock control.
+- The live event journal, case records and notes persist in `data/detection/live.sqlite3`. Set `FTO_LIVE_DB` to choose another path. Live alert scoring and recent actions are process-local. The journal includes identifiers, IP addresses, recipients and User-Agent strings. Protect this file, the portal log and exported reports. There is no automatic retention limit. The monitor expects one Flask process on a trusted local machine and does not authenticate separate analysts. Do not expose the dashboard publicly.
 
 ### Live Access Monitor
 
 The local Northstar Corporate Portal forwards its 21-field telemetry to FTO on port 5000 while keeping its JSONL log. High alerts start at 45 points and Critical alerts start at 80 points or an explicit policy trigger. The monitor shows the blocked operation, risk contributions and related ATT&CK references. [MITRE ATT&CK](https://attack.mitre.org/techniques/)
 
-Critical alerts tied to an authenticated employee session automatically lock the portal account by default. The portal revokes every token for the account and enforces HTTP 423 across protected routes. Analysts can toggle automatic containment, lock or unlock an account, and escalate a live alert into Investigations. Live cases and audit entries have a separate in-memory store. Checkpoint 1 and 2 validation use their original datasets and labels. [Portal setup and verification](corporate-portal/README.md#local-setup)
+Critical alerts tied to an authenticated employee session automatically lock the portal account by default. The portal revokes every token for the account and enforces HTTP 423 across protected routes. Analysts can toggle automatic containment, lock or unlock an account, and escalate a live alert into Investigations. Checkpoint 1 and 2 validation use their original datasets and labels. [Portal setup and verification](corporate-portal/README.md#local-setup)
 
 ## Checkpoint 2 · Email Security
 
@@ -132,9 +142,9 @@ npm --prefix frontend run build
 python -m flask --app app run
 ```
 
-Open [the local dashboard](http://127.0.0.1:5000). Select the sample, default, testing or fresh dataset when its five raw CSVs exist. Use **Run Detection** after replacing files in the selected dataset. Set `FTO_DATA_DIR` before starting Flask to make another dataset selectable. Set `FTO_MODEL_PATH` to a saved model to use a specific training run. Without an explicit model, Flask builds and saves a separate earlier synthetic normal baseline for the dataset's start date. For React development, keep Flask running and use `npm --prefix frontend run dev` to start Vite.
+Open [the local dashboard](http://127.0.0.1:5000). For offline testing, open **Data Sources** and select a dataset with all five raw CSVs. Use **Run Detection** after replacing files in the selected dataset. Set `FTO_DATA_DIR` before starting Flask to make another dataset selectable. Set `FTO_MODEL_PATH` to a saved model to use a specific training run. Without an explicit model, Flask builds and saves a separate earlier synthetic normal baseline for the dataset's start date. For React development, keep Flask running and use `npm --prefix frontend run dev` to start Vite.
 
-**Overview** ranks days by flagged transfer volume or count and compares flagged volume by destination. Select a bar to open matching investigations. **Investigations** supports search, filters, and sorting by risk, date or volume. Each case includes a risk breakdown, session evidence, and an optional expansion for original records. Save a status, notes and conclusion before downloading the JSON report. Notes are stored locally in SQLite under data/detection and scoped to the dataset and incident. **Data Sources** lists input volumes. **Detection Performance** shows the synthetic evaluation when reference labels are available.
+**Investigations / CSV archive** opens offline cases. Use the search and filters, inspect the risk breakdown, and save a status, notes and conclusion for each incident. Offline records are scoped to the dataset and incident. Benchmark metrics remain available through the evaluation APIs.
 
 `GET /api/datasets` lists available runs. `GET /api/overview` serves counts and incident summaries, `POST /api/detect` reruns detection, and `GET /api/incidents/<incident_id>` serves evidence. These endpoints operate without evaluation labels. `GET /api/evaluation` compares completed detections with reference labels. Pass `?dataset=<id>` to select a dataset. The browser and Flask routes are intended for local use.
 

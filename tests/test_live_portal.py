@@ -51,6 +51,102 @@ def test_legitimate_download_and_duplicate_events():
     assert state["events"][0]["risk"] == 0
 
 
+@pytest.fixture
+def live_client(tmp_path, monkeypatch):
+    secret = uuid4().hex
+    monkeypatch.setenv("CONTAINMENT_SHARED_SECRET", secret)
+
+    def connect():
+        app = Flask(__name__)
+        app.register_error_handler(ValueError, lambda error: (jsonify(error=str(error)), 422))
+        register_live(app, [], PortalDouble(), database=tmp_path / "live.sqlite3")
+        client = app.test_client()
+        client.environ_base["HTTP_X_FTO_CONTAINMENT_SECRET"] = secret
+        return client
+
+    return connect
+
+
+def test_outbound_volume_and_time_buckets(live_client):
+    client = live_client()
+    recipient = "team@example.test"
+    entries = [
+        event("document_viewed", bytes_transferred=999),
+        event("document_downloaded", bytes_transferred=12),
+        event("bulk_export", bytes_transferred=1024, classification="INTERNAL"),
+        event("telemetry_exported", bytes_transferred=24, classification="RESTRICTED"),
+        event("external_transfer_attempt", status="blocked", external_destination=recipient, bytes_transferred=99),
+        event("external_transfer_attempt", external_destination=recipient, metadata={"approval_ref": True, "requested_bytes": 300}),
+        event("external_transfer_attempt", external_destination=None),
+        event("document_downloaded", when=datetime.now(UTC) - timedelta(hours=3), bytes_transferred=50),
+        event("bulk_export", when=datetime.now(UTC) - timedelta(days=2), bytes_transferred=9000),
+    ]
+    for entry in entries:
+        assert client.post("/api/events/ingest", json=entry).status_code == 202
+    report = client.get("/api/live/overview?hours=1").get_json()
+    assert report["totals"] == dict(sent=1060, files=3, sensitive=36, blocked=1, approved=1)
+    assert report["matches"] == 5 and len(report["series"]) == 12
+    assert sum(row["sent"] for row in report["series"]) == 1060
+    daily = client.get("/api/live/overview").get_json()
+    assert len(daily["series"]) == 24 and daily["totals"]["sent"] == 1110
+    denied = client.get("/api/live/overview?category=blocked&q=TEAM&bucket=23").get_json()
+    assert denied["matches"] == 1 and denied["transfers"][0]["outbound"]["requested"] == 99
+    assert denied["transfers"][0]["outbound"]["bytes"] == 0
+    for query in ("hours=12", "bucket=-1", "hours=1&bucket=12", "category=bad", "page=0"):
+        assert client.get("/api/live/overview?" + query).status_code == 422
+
+
+def test_transfer_case_survives_restart_and_replay(live_client):
+    client = live_client()
+    transfer = event("document_downloaded", bytes_transferred=122)
+    assert client.post("/api/events/ingest", json=transfer).status_code == 202
+    url = "/api/live/transfers/" + transfer["event_id"] + "/investigate"
+    case = client.post(url, json={}).get_json()
+    assert case == client.post(url, json={}).get_json()
+    assert case["rules"] == [] and case["outbound_bytes"] == 122
+    path = "/api/live/cases/" + case["investigation_id"]
+    record = {"status": "Investigating", "notes": "Contacted data owner", "conclusion": ""}
+    assert client.put(path + "/investigation", json=record, headers={"Origin": "https://outside.example"}).status_code == 403
+    assert client.put(path + "/investigation", json={}).status_code == 422
+    assert client.put(path + "/investigation", json=record).status_code == 200
+    assert client.post("/api/events/ingest", json=event("auth_logout")).status_code == 202
+    client = live_client()
+    assert client.post("/api/events/ingest", json=transfer).get_json()["duplicate_or_stale"]
+    assert client.get("/api/live/overview").get_json()["totals"]["sent"] == 122
+    response = client.get(path + "/report")
+    assert "attachment" in response.headers["Content-Disposition"]
+    saved = response.get_json()
+    assert saved["investigation"]["notes"] == record["notes"]
+    assert saved["workflow_status"] == record["status"]
+    assert len(saved["timeline"]) == 2 and saved["outbound_bytes"] == 122
+    assert client.get(path, environ_base={"REMOTE_ADDR": "192.0.2.5"}).status_code == 403
+    assert client.get("/api/live/cases/" + str(uuid4())).status_code == 404
+
+
+def test_collection_evidence_links_sessions_and_merges_manual_review(live_client):
+    client = live_client()
+    t = datetime.now(UTC) - timedelta(minutes=1)
+    transfers = [event("document_downloaded", session=s, when=t + timedelta(seconds=i), bytes_transferred=10)
+                 for i, s in enumerate(["one", "two", "one", "one"])]
+    for entry in (event("document_downloaded", when=t - timedelta(minutes=6), bytes_transferred=5, session="old"),
+                  event("bulk_export", employee_id="OTHER", bytes_transferred=17), *transfers[:2]):
+        client.post("/api/events/ingest", json=entry)
+    client.post("/api/events/ingest", json=transfers[1])
+    assert not client.get("/api/live/state").get_json()["alerts"]
+    case = client.post("/api/live/transfers/" + transfers[0]["event_id"] + "/investigate", json={}).get_json()
+    for entry in transfers[2:]:
+        client.post("/api/events/ingest", json=entry)
+    state = client.get("/api/live/state").get_json()
+    alert, = state["alerts"]
+    rule, = alert["rules"]
+    assert rule["id"] == "rapid_collection" and rule["hits"] == 1 and alert["risk"] == 45
+    assert rule["evidence_ids"] == [event["event_id"] for event in transfers[:3]]
+    linked = client.post("/api/live/escalate/" + alert["id"], json={}).get_json()
+    assert linked["investigation_id"] == case["investigation_id"]
+    assert [item["event_id"] for item in linked["timeline"]] == [item["event_id"] for item in transfers]
+    assert linked["outbound_bytes"] == 40
+
+
 def test_sessions_shortlist_then_escalate_and_restore():
     portal = PortalDouble()
     monitor = LiveMonitor({}, portal)
@@ -102,6 +198,8 @@ def test_manual_controls_and_critical_signal_with_auto_disabled(monkeypatch):
     assert client.post(ingest, json=event()).status_code == 401
     assert client.post(ingest, json={}, headers=secret).status_code == 422
     assert client.post("/api/live/reset", json={}, headers={"Origin": "https://outside.example"}).status_code == 403
+    assert client.post("/api/live/reset", json={}).status_code == 401
+    assert client.get("/api/live/state", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     assert client.post("/api/live/settings", json={"auto_contain_critical": False}).status_code == 200
     assert client.post(ingest, json=event("privilege_escalation_attempt", status="blocked"), headers=secret).status_code == 202
     alert = client.get("/api/live/state").get_json()["alerts"][0]

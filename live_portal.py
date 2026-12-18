@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from flask import Blueprint, jsonify, request
 
+from live_evidence import LiveEvidence, SENSITIVE, outbound
 from simulator.config import OFFICE_TZ
 
 
@@ -69,6 +70,9 @@ def checked_event(payload):
                 (not isinstance(payload["external_destination"], str) or len(payload["external_destination"]) > 2048))
             or not payload["employee_id"] or not payload["session_id"] or not payload["event_type"]):
         raise ValueError("Portal event metadata, context or identifiers are invalid.")
+    requested = payload["metadata"].get("requested_bytes", 0)
+    if (type(requested) is not int or not 0 <= requested <= 2**50 or payload["bytes_transferred"] > 2**50):
+        raise ValueError("Invalid transfer size.")
     UUID(payload["event_id"])
     ip_address(payload["ip_address"])
     stamp = instant(payload["timestamp"])
@@ -121,18 +125,18 @@ class PortalControl:
 
 
 class LiveMonitor:
-    def __init__(self, directory, portal):
+    def __init__(self, directory, portal, database=None):
         self.directory = directory
         self.portal = portal
         self.lock = RLock()
         self.control_lock = Lock()
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="fto-containment")
         self.auto_contain = True
-        self.seen = set()
+        self.journal = LiveEvidence(database)
         self.events = deque(maxlen=1000)
         self.sessions = {}
         self.alerts = {}
-        self.investigations = {}
+        self.investigations = self.journal.load_cases()
         self.actions = []
         self.failures = defaultdict(deque)
         self.locked = {}
@@ -153,9 +157,8 @@ class LiveMonitor:
     def ingest(self, event):
         observed = checked_event(event)
         with self.lock:
-            if event["event_id"] in self.seen or (self.reset_at and observed < self.reset_at):
+            if self.journal.get_event(event["event_id"]) or (self.reset_at and observed < self.reset_at):
                 return None, True
-            self.seen.add(event["event_id"])
             self.total += 1
             employee = event["employee_id"]
             kind = event["event_type"]
@@ -179,14 +182,30 @@ class LiveMonitor:
             item = dict(event, sequence=self.total, observed_at=observed.isoformat(), risk_delta=risk - was, risk=risk,
                         severity="Critical" if forced or risk >= 80 else "High" if risk >= 45 else "Medium" if risk >= 36 else "Low",
                         technical_violation=({"vector": vector, "reason": technical[1], "tag": technical[2]} if technical else None))
+            item["outbound"] = outbound(event)
+            self.journal.append(item, observed)
             self.events.append(item)
+            if (employee == "UNKNOWN" and technical and vector == "brute_force_unknown_email"
+                    and event["session_id"] != "sess_unauthenticated"):
+                email = event["metadata"].get("attempted_email")
+                if isinstance(email, str) and email:
+                    attempts = self.journal.unknown_failures(email, observed)
+                    rule = {"id": vector, "points": risk, "reason": technical[1], "tags": [technical[2]],
+                            "hits": 1, "evidence_ids": [e["event_id"] for e in attempts] + [event["event_id"]]}
+                    # An attempted address is evidence, never an authenticated identity.
+                    self.alerts[item["event_id"]] = {
+                        "id": item["event_id"], "employee_id": employee, "employee_name": email,
+                        "department": "Unknown", "session_id": event["session_id"], "status": "open",
+                        "containment": "Sign-in throttled", "terminated_sessions_count": 0, "created_at": now(),
+                        "severity": item["severity"], "risk": risk, "context": ["Unknown email"],
+                        "rules": [rule], "timeline": [*attempts, item], "updated_at": now(),
+                    }
             if state:
                 state["timeline"].append(item)
                 if technical and state["closed"] and state["alert"] and state["alert"] in self.alerts:
                     alert = self.alerts[state["alert"]]
                     alert["timeline"] = list(state["timeline"])
-                    if alert["id"] in self.investigations:
-                        self.investigations[alert["id"]].update(deepcopy(alert))
+                    self.sync_case(alert)
                 if kind == "auth_logout":
                     state["closed"] = True
                 if not state["closed"] and kind not in PRE_AUTH and (risk >= 45 or forced):
@@ -241,8 +260,10 @@ class LiveMonitor:
             hit("auth_failures", 30, "A successful sign-in followed recent failed attempts for the same account.", ["T1110"],
                 associated=[event_id for _, event_id in failures])
             failures.clear()
-        contextual = max(previous, state["risk"]) >= 35
-        sensitive = event["classification"].upper() in {"CONFIDENTIAL", "RESTRICTED"}
+        # The burst itself must not turn the next normal download into a second signal.
+        collection_points = state["rules"].get("rapid_collection", {}).get("points", 0)
+        contextual = max(previous, state["risk"]) - collection_points >= 35
+        sensitive = event["classification"].upper() in SENSITIVE
         target = event["resource_department"]
         vector = event["metadata"].get("vector")
         if isinstance(vector, str) and vector in TECHNICAL_VECTORS and status == "blocked":
@@ -260,8 +281,13 @@ class LiveMonitor:
                  and (status == "blocked" or not event["metadata"].get("approval_ref")))
         if share:
             hit("external_share", 50, "An external transfer was attempted without recorded approval.", ["T1048"], repeat=True)
-        transfer = kind in {"bulk_export", "document_downloaded"} and status == "success" and sensitive and contextual
-        if transfer:
+        flow = outbound(event)
+        if sensitive and flow and flow["bytes"] and "rapid_collection" not in state["rules"]:
+            recent = self.journal.recent_sensitive(employee, observed)
+            if len(recent) == 2:
+                hit("rapid_collection", 45, "Three sensitive file responses for this account within five minutes.",
+                    ["T1530"], associated=recent)
+        if flow and flow["bytes"] and sensitive and contextual:
             hit("sensitive_collection", 45, "A confidential or restricted download/export followed anomalous session activity.",
                 ["T1530"], repeat=True)
         return escalation or (contextual and sensitive and (share or kind == "bulk_export" and status == "success"))
@@ -282,9 +308,14 @@ class LiveMonitor:
         severity = "Critical" if item["severity"] == "Critical" or alert.get("severity") == "Critical" else "High"
         alert.update(risk=state["risk"], severity=severity, context=sorted(state["context"]),
                      rules=deepcopy(list(state["rules"].values())), timeline=list(state["timeline"]), updated_at=now())
-        if alert["id"] in self.investigations:
-            self.investigations[alert["id"]].update(deepcopy(alert))
+        self.sync_case(alert)
         return alert
+
+    def sync_case(self, alert):
+        case = self.investigations.get((alert["employee_id"], alert["session_id"]))
+        if case:
+            case.update({k: deepcopy(v) for k, v in alert.items() if k != "timeline"})
+            self.journal.save_case(case)
 
     def sync_login_locks(self, accounts):
         """Recover persistent portal locks even if the live event stream was restarted."""
@@ -313,8 +344,7 @@ class LiveMonitor:
                     if alert["employee_id"] == employee and (alert["id"] == identifier or alert["status"] in ACTIVE):
                         alert.update(status="contained", containment="Locked after failed sign-ins",
                                      terminated_sessions_count=lock["terminated_sessions_count"])
-                        if alert["id"] in self.investigations:
-                            self.investigations[alert["id"]].update(deepcopy(alert))
+                        self.sync_case(alert)
 
     def automatic(self, employee, alert_id):
         try:
@@ -323,6 +353,8 @@ class LiveMonitor:
             pass
 
     def contain(self, employee, alert_id=None, automatic=False):
+        if employee == "UNKNOWN":
+            raise ValueError("An unknown email has no employee account to lock.")
         with self.control_lock:
             with self.lock:
                 try:
@@ -364,8 +396,7 @@ class LiveMonitor:
                             continue
                         alert.update(status="contained", containment="Auto-contained" if automatic else "Manually locked",
                                      terminated_sessions_count=count, containment_error=None)
-                        if alert["id"] in self.investigations:
-                            self.investigations[alert["id"]].update(deepcopy(alert))
+                        self.sync_case(alert)
                     return deepcopy(action)
             except PortalUnavailable as error:
                 with self.lock:
@@ -387,8 +418,7 @@ class LiveMonitor:
             for alert in self.alerts.values():
                 if alert["employee_id"] == employee and alert["status"] in ACTIVE:
                     alert.update(status="dismissed", containment="Restored", containment_error=None)
-                    if alert["id"] in self.investigations:
-                        self.investigations[alert["id"]].update(deepcopy(alert))
+                    self.sync_case(alert)
             self.actions.append({"action": "unlock", "employee_id": employee, "recorded_at": now()})
 
     def reset(self):
@@ -400,22 +430,24 @@ class LiveMonitor:
                 self.restore(employee)
             with self.lock:
                 self.reset_at = datetime.now(UTC)
-                self.seen.clear()
                 self.events.clear()
                 self.sessions.clear()
                 self.alerts.clear()
-                self.investigations.clear()
                 self.actions.clear()
                 self.locked.clear()
                 self.failures.clear()
                 self.total = 0
 
-    def snapshot(self, connected):
+    def snapshot(self, connected, sessions=None, telemetry=None):
         with self.lock:
             alerts = sorted(self.alerts.values(), key=lambda item: (item["status"] in ACTIVE, item["updated_at"]), reverse=True)
             return deepcopy({
-                "connected": connected, "auto_contain_critical": self.auto_contain,
-                "events": list(reversed(self.events))[:200], "alerts": alerts, "investigations": list(self.investigations.values()),
+                "connected": connected, "active_sessions": sessions, "telemetry": telemetry,
+                "auto_contain_critical": self.auto_contain,
+                "events": list(reversed(self.events))[:200], "alerts": alerts, "investigations": [
+                    {k: case[k] for k in ("id", "investigation_id", "employee_name", "employee_id", "department",
+                                          "severity", "risk", "workflow_status", "escalated_at", "session_id")}
+                    for case in sorted(self.investigations.values(), key=lambda c: c["escalated_at"], reverse=True)],
                 "actions": self.actions[-50:],
                 "counts": {"events": self.total, "shortlisted": sum(bool(state["alert"]) for state in self.sessions.values()),
                            "active": sum(alert["status"] in ACTIVE for alert in alerts), "locked": len(self.locked),
@@ -423,10 +455,10 @@ class LiveMonitor:
             })
 
 
-def register_live(app, directory_paths, portal=None):
+def register_live(app, directory_paths, portal=None, database=None):
     configured = os.environ.get("CONTAINMENT_SHARED_SECRET", "")
     secret = configured if len(configured) >= 32 else ""
-    monitor = LiveMonitor(employee_directory(directory_paths), portal or PortalControl(secret))
+    monitor = LiveMonitor(employee_directory(directory_paths), portal or PortalControl(secret), database)
     api = Blueprint("live_portal", __name__)
 
     @api.before_request
@@ -435,12 +467,17 @@ def register_live(app, directory_paths, portal=None):
         host = urlsplit(request.host_url).hostname
         if (request.remote_addr not in {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
                 or host not in {"localhost", "127.0.0.1", "::1"}
+                or request.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}
                 or (origin and origin.rstrip("/") != request.host_url.rstrip("/"))):
             return jsonify(error="Live containment is available only from the local FTO interface."), 403
-        if request.method == "POST":
+        if request.method in {"POST", "PUT"}:
             request.max_content_length = 65_536
             if not request.is_json:
                 return jsonify(error="Send a JSON object."), 415
+        if request.endpoint in {"live_portal.ingest", "live_portal.reset"}:
+            supplied = request.headers.get("X-FTO-Containment-Secret", "")
+            if origin or not secret or not compare_digest(supplied.encode(), secret.encode()):
+                return jsonify(error="Portal service authentication required."), 401
 
     @api.after_request
     def noncacheable(response):
@@ -453,8 +490,6 @@ def register_live(app, directory_paths, portal=None):
 
     @api.post("/api/events/ingest")
     def ingest():
-        if not secret or not compare_digest(request.headers.get("X-FTO-Containment-Secret", "").encode(), secret.encode()):
-            return jsonify(error="Portal telemetry authentication required."), 401
         sequence, duplicate = monitor.ingest(request.get_json(silent=True))
         return jsonify(accepted=True, sequence=sequence, duplicate_or_stale=duplicate), 200 if duplicate else 202
 
@@ -467,7 +502,19 @@ def register_live(app, directory_paths, portal=None):
                 monitor.sync_login_locks(status.get("locked_accounts", []))
         except PortalUnavailable:
             connected = False
-        return jsonify(monitor.snapshot(connected))
+        if not connected:
+            return jsonify(monitor.snapshot(False))
+        return jsonify(monitor.snapshot(True, len(status["active_sessions"]), status.get("telemetry")))
+
+    @api.get("/api/live/overview")
+    def overview():
+        hours = int(request.args.get("hours", "24"))
+        if hours not in (1, 24):
+            raise ValueError("Select 1 or 24 hours.")
+        bucket = int(request.args["bucket"]) if "bucket" in request.args else None
+        with monitor.lock:
+            return jsonify(monitor.journal.overview(hours, bucket, request.args.get("category", "all"),
+                                                    request.args.get("q", "").strip(), int(request.args.get("page", 1))))
 
     @api.post("/api/live/settings")
     def settings():
@@ -503,9 +550,53 @@ def register_live(app, directory_paths, portal=None):
             if not alert:
                 return jsonify(error="Live alert not found."), 404
             alert.update(status="escalated" if alert["status"] == "open" else alert["status"])
-            incident = monitor.investigations.setdefault(alert_id, dict(deepcopy(alert), source="Live Portal",
-                                                                        investigation_id=str(uuid4()), escalated_at=now()))
-            return jsonify(incident)
+            monitor.sync_case(alert)
+            return jsonify(monitor.journal.open_case(monitor.investigations, alert))
+
+    @api.post("/api/live/transfers/<event_id>/investigate")
+    def investigate(event_id):
+        with monitor.lock:
+            event = monitor.journal.get_event(event_id)
+            if not event or not event["outbound"] or event["employee_id"] == "UNKNOWN" or event["session_id"] == "sess_unauthenticated":
+                return jsonify(error="Authenticated transfer not found."), 404
+            key = event["employee_id"], event["session_id"]
+            state = monitor.sessions.get(key, {})
+            alert = monitor.alerts.get(state.get("alert"))
+            if alert:
+                if alert["status"] == "open":
+                    alert.update(status="escalated")
+                monitor.sync_case(alert)
+            else:
+                alert = {k: event[k] for k in ("employee_id", "employee_name", "department", "session_id", "severity", "risk")}
+                alert.update(id=event_id, context=[], rules=[], status="review", containment="Manual review",
+                             terminated_sessions_count=0, created_at=now(), updated_at=now())
+            return jsonify(monitor.journal.open_case(monitor.investigations, alert))
+
+    @api.get("/api/live/cases/<uuid:case_id>")
+    @api.get("/api/live/cases/<uuid:case_id>/report")
+    @api.put("/api/live/cases/<uuid:case_id>/investigation")
+    def case_record(case_id):
+        with monitor.lock:
+            identifier = str(case_id)
+            case = next((c for c in monitor.investigations.values() if c["investigation_id"] == identifier), None)
+            if not case:
+                return jsonify(error="Live investigation not found."), 404
+            if request.method == "PUT":
+                data = request.get_json(silent=True)
+                if not isinstance(data, dict):
+                    raise ValueError("Provide a status, notes and conclusion.")
+                record = monitor.journal.workflow.save(identifier, data)
+                case["workflow_status"] = record["status"]
+                if case["employee_id"] == "UNKNOWN":
+                    alert = monitor.alerts.get(case["id"])
+                    if alert:
+                        alert.update(status="dismissed" if record["status"] in {"Resolved", "False alarm"} else "escalated")
+                        monitor.sync_case(alert)
+                return jsonify(record)
+            response = jsonify(monitor.journal.detail(case))
+            if request.path.endswith("/report"):
+                response.headers["Content-Disposition"] = f'attachment; filename="northstar-{identifier}.json"'
+            return response
 
     @api.post("/api/live/reset")
     def reset():

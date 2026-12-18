@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
-  Activity, ArrowUpRight, BarChart3, CalendarDays, ChevronRight, CircleHelp,
+  ArrowUpRight, ChevronRight, CircleHelp,
   Database, Fingerprint, FolderLock, GitFork, Globe2, HardDrive, LayoutGrid,
-  Layers, Mail, Play, Radio, Shield, Users,
+  Layers, Mail, Play, Radio, Shield,
 } from 'lucide-react';
-import LeakCharts from './LeakCharts';
-import EmailSecurity, { EmailEvaluation } from './EmailSecurity';
-import Evaluation from './Evaluation';
+import SecurityOverview from './SecurityOverview';
+import EmailSecurity from './EmailSecurity';
 import LiveAccess, { LiveInvestigations, LiveToasts, useLivePortal } from './LiveAccess';
 import { bytes, dayLabel, number } from './format';
 import './styles.css';
+import './portal.css';
 
 const scenarioIcons = {
   insider_data_leakage: FolderLock,
@@ -32,9 +32,12 @@ const datasetNames = {
 };
 const times = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
 const sections = { overview: 'Security overview', live: 'Live Access Monitor', investigations: 'Investigations',
-  email: 'Email Security', sources: 'Data Sources', performance: 'Detection Performance' };
+  email: 'Email Security', sources: 'Data Sources', archive: 'CSV investigations' };
 const levels = ['Critical', 'High', 'Medium', 'Low'];
-const currentSection = () => Object.hasOwn(sections, location.hash.slice(1)) ? location.hash.slice(1) : 'overview';
+const currentSection = () => {
+  const section = location.hash.slice(1).split('/')[0];
+  return Object.hasOwn(sections, section) ? section : 'overview';
+};
 const timeLabel = (value) => times.format(new Date(value));
 
 async function fetchData(path, signal, method = 'GET', payload) {
@@ -55,19 +58,8 @@ function Brand() {
   </a>;
 }
 
-function Metric({ label, value, subtitle, icon: Icon }) {
-  return <article className="metric">
-    <div className="metric-top">
-      <h2>{label}</h2>
-      <span className="metric-icon"><Icon size={15} strokeWidth={1.8} /></span>
-    </div>
-    <strong>{value}</strong>
-    <p>{subtitle}</p>
-  </article>;
-}
-
-function IncidentQueue({ incidents, selected, onSelect, initialFilters }) {
-  const [filters, setFilters] = useState({ scenario: '', severity: '', department: '', date: '', search: '', ...initialFilters });
+function IncidentQueue({ incidents, selected, onSelect }) {
+  const [filters, setFilters] = useState({ scenario: '', severity: '', department: '', date: '', search: '' });
   const [sort, setSort] = useState('risk');
   const departments = [...new Set(incidents.map((item) => item.employee.department))].sort();
   const matches = (item, query) => (!query.scenario || item.scenario === query.scenario)
@@ -255,31 +247,32 @@ function App() {
   const [attempt, setAttempt] = useState(0);
   const [detailAttempt, setDetailAttempt] = useState(0);
   const [section, setSection] = useState(currentSection);
-  const [drilldown, setDrilldown] = useState(null);
+  const [caseId, setCaseId] = useState(location.hash.split('/')[1]);
   const [datasets, setDatasets] = useState([]);
   const [dataset, setDataset] = useState('');
   const [running, setRunning] = useState(false);
   const pendingRelated = useRef(null);
   const isEmail = section === 'email';
   const isLive = section === 'live';
-  const skipSynthetic = isEmail || isLive;
+  const skipSynthetic = !['archive', 'sources'].includes(section);
   const live = useLivePortal();
   const [focusedAlert, setFocusedAlert] = useState(null);
 
   useEffect(() => {
-    const sync = () => { setSection(currentSection()); window.scrollTo({ top: 0, behavior: 'instant' }); };
+    const sync = () => { setSection(currentSection()); setCaseId(location.hash.split('/')[1]); window.scrollTo({ top: 0, behavior: 'instant' }); };
     window.addEventListener('hashchange', sync);
     return () => window.removeEventListener('hashchange', sync);
   }, []);
 
   useEffect(() => {
+    if (skipSynthetic || datasets.length) return;
     const abort = new AbortController();
     fetchData('/api/datasets', abort.signal).then((data) => {
       setDatasets(data.options);
-      setDataset(data.default);
+      setDataset((current) => current || data.default);
     }).catch((failure) => { if (!abort.signal.aborted) setError(failure.message); });
     return () => abort.abort();
-  }, []);
+  }, [skipSynthetic, datasets.length]);
 
   useEffect(() => {
     if (!dataset || skipSynthetic) return;
@@ -297,7 +290,7 @@ function App() {
   }, [dataset, attempt, skipSynthetic]);
 
   useEffect(() => {
-    if (section !== 'investigations' || !selected || !overview) return;
+    if (section !== 'archive' || !selected || !overview) return;
     const abort = new AbortController();
     setLoading(true);
     setDetailError('');
@@ -324,32 +317,26 @@ function App() {
     }
   }
 
-  function openInvestigations(filter) {
-    const match = overview.incidents.find((item) => filter.date
-      ? item.transferDays.includes(filter.date) : item.destinations.includes(filter.search));
-    setSelected(match?.id ?? null);
-    setDrilldown(filter);
-    location.hash = 'investigations';
-  }
-
   function openRelated(related) {
     pendingRelated.current = related.incident_id;
-    setDrilldown(null);
     setDataset(related.dataset);
-    location.hash = 'investigations';
+    location.hash = 'archive';
   }
 
-  const severity = Object.fromEntries(levels.map((level) => [level, overview?.incidents.filter((item) => item.severity === level).length ?? 0]));
-  const priority = severity.Critical + severity.High;
-  const incidentCount = overview?.totalIncidents ?? null;
+  const connected = live.state?.connected && !live.offline;
+  const feed = connected && live.state.telemetry;
+  const incidentCount = live.state?.investigations.filter((item) => ['Open', 'Investigating'].includes(item.workflow_status)).length;
+  function inspect(id) {
+    setFocusedAlert(id);
+    location.hash = 'live';
+  }
 
   const navItems = [
     { key: 'overview', href: '#overview', label: 'Overview', icon: LayoutGrid, active: section === 'overview' },
     { key: 'live', href: '#live', label: 'Live Access Monitor', icon: Radio, active: isLive, badge: live.state?.counts.active ?? 0 },
-    { key: 'investigations', href: '#investigations', label: 'Investigations', icon: GitFork, active: section === 'investigations', badge: incidentCount },
+    { key: 'investigations', href: '#investigations', label: 'Investigations', icon: GitFork, active: section === 'investigations' || section === 'archive', badge: incidentCount },
     { key: 'email', href: '#email', label: 'Email Security', icon: Mail, active: isEmail },
     { key: 'sources', href: '#sources', label: 'Data Sources', icon: Database, active: section === 'sources' },
-    { key: 'performance', href: '#performance', label: 'Detection Performance', icon: BarChart3, active: section === 'performance' },
   ];
 
   return <div className="shell">
@@ -367,59 +354,52 @@ function App() {
           </a>
         ))}
       </nav>
-      <div className="sidebar-foot"><span className="status-dot" /><div><strong>{isEmail ? 'Local analysis' : 'Synthetic dataset'}</strong>
-        <small>{isEmail ? 'Submitted emails stay here' : 'All activity is simulated'}</small></div></div>
+      <div className="sidebar-foot"><span className={'live-dot' + (connected ? ' connected' : '')} />
+        <div><strong>Northstar Enterprise</strong>
+        <small>{connected ? 'Portal connected' : live.offline ? 'FTO unavailable' : live.state ? 'Portal disconnected' : 'Connecting…'}</small></div></div>
     </aside>
 
     <main>
       <div className="content">
-        <header className="page-heading"><div><h1>{sections[section]}</h1><p>{isEmail ? 'Review a real email for phishing and impersonation indicators.' : isLive ? 'Northstar Enterprise access and response' : 'Simulated corporate activity'}</p></div>
-          {!skipSynthetic && <div className="workspace-actions">
+        <header className="page-heading"><div><h1>{sections[section]}</h1>
+          <p>{isEmail ? 'Review email for phishing and impersonation.' : skipSynthetic
+            ? 'Northstar Enterprise · IST' : 'Offline analysis · Synthetic CSV files'}</p></div>
+          {section === 'overview' && <div className="live-controls"><p role="status">
+            <span className={'live-dot' + (connected ? ' connected' : '')} />
+            {connected ? 'Connected' : live.offline ? 'FTO unavailable' : live.state ? 'Portal offline' : 'Connecting…'}
+          </p></div>}
+          {section === 'investigations' && <a className="secondary-button" href="#archive">CSV archive</a>}
+          {section === 'archive' && <a className="secondary-button" href="#investigations">Live portal cases</a>}
+          {section === 'sources' && <div className="workspace-actions">
             <label>Dataset<select value={dataset} disabled={running || !datasets.length} onChange={(event) => setDataset(event.target.value)}>
               {datasets.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
             </select></label>
             <button className="run-button" disabled={!dataset || running || (!overview && !error)} onClick={rerun}><Play size={13} />{running ? 'Running detection…' : 'Run Detection'}</button>
           </div>}
         </header>
-        {isEmail ? <EmailSecurity Workflow={Workflow} openRelated={openRelated} /> : isLive
+        {feed && (feed.missed > 0 || feed.pending > 0) && ['overview', 'live', 'investigations'].includes(section) &&
+          <p className="feed-warning" role="status">Northstar has {feed.pending} events waiting for delivery.
+            {feed.missed > 0 && ' ' + feed.missed + ' events missed since portal startup. Check the portal audit log.'}</p>}
+        {section === 'overview' ? <SecurityOverview live={live} inspect={inspect} />
+          : section === 'investigations' ? <LiveInvestigations live={live} caseId={caseId} Workflow={Workflow} inspect={inspect} />
+          : isEmail ? <EmailSecurity Workflow={Workflow} openRelated={openRelated} /> : isLive
           ? <LiveAccess live={live} focusedAlert={focusedAlert} /> : <>
         {error && <div className="panel placeholder" role="alert">{error} {dataset && <button className="text-button" onClick={() => setAttempt(attempt + 1)}>Retry</button>}</div>}
         {running && <p className="run-status" role="status">Analyzing raw activity and rebuilding incident evidence…</p>}
         {!overview ? (!error && <div className="panel placeholder" role="status">Analyzing the selected dataset…</div>)
-          : section === 'overview' ? <>
-            <div className="status-strip">
-              <div className="dataset-period"><CalendarDays size={14} />{dayLabel(overview.dateStart)} – {dayLabel(overview.dateEnd)}</div>
-              <p className="scan-summary" role="status">{running ? 'Analysis running' : error ? 'Last scan failed. Showing previous results.' : 'Analysis complete'} · Last completed {new Date(overview.scannedAt).toLocaleString()}</p>
-            </div>
-            <div className="metrics">
-              <Metric label="Potential data leaks" value={number.format(overview.totalIncidents)} subtitle="Flagged for review" icon={Shield} />
-              <Metric label="Potentially exposed data" value={bytes(overview.totalIncidentBytes)} subtitle="Flagged external transfers" icon={ArrowUpRight} />
-              <Metric label="Employees monitored" value={number.format(overview.counts.employees)} subtitle="Synthetic accounts" icon={Users} />
-              <Metric label="Analyzed events" value={number.format(overview.totalEvents)} subtitle="Across four activity logs" icon={Activity} />
-            </div>
-            <section className="panel security-summary"><h2>Security summary</h2>
-              <p>{overview.totalIncidents
-                ? 'FTO flagged ' + overview.totalIncidents + ' potential leaks involving ' + new Set(overview.incidents.map((item) => item.employee.employee_id)).size
-                  + ' accounts. ' + (priority ? priority + ' are high or critical priority.' : 'None are high or critical priority.')
-                : 'FTO found no potential leaks in the selected activity.'}</p>
-              <div className="severity-list">{levels.map((level) => <span key={level} className={level.toLowerCase()}>{level} <strong>{severity[level]}</strong></span>)}</div>
-            </section>
-            <LeakCharts overview={overview} onOpen={openInvestigations} />
-          </> : section === 'investigations' ? <div className="investigations-layout">
-            <IncidentQueue key={overview.dataset + JSON.stringify(drilldown)} incidents={overview.incidents}
-              selected={selected} onSelect={setSelected} initialFilters={drilldown} />
+          : section === 'archive' ? <div className="investigations-layout">
+            <IncidentQueue key={overview.dataset} incidents={overview.incidents}
+              selected={selected} onSelect={setSelected} />
             <IncidentFlow key={selected} detail={detail?.id === selected ? detail : null} dataset={overview.dataset} loading={Boolean(selected && loading)} error={selected ? detailError : ''}
               onRetry={() => setDetailAttempt(detailAttempt + 1)} />
-          </div> : section === 'sources' ? <section className="panel dataset" id="dataset">
+          </div> : <section className="panel dataset" id="dataset">
               <div className="panel-heading"><div><h2>Dataset</h2><p>CSV records in the selected synthetic dataset</p></div><span className="panel-icon-badge"><Database size={16} /></span></div>
               <div className="dataset-counts">
                 {Object.entries(datasetNames).map(([name, label]) => <div key={name}><span>{label}<small>{name}.csv</small></span><strong>{number.format(overview.counts[name])}</strong></div>)}
               </div>
               <div className="dataset-note"><CircleHelp size={15} /> Detection uses the five raw CSVs. Dates and times are shown in UTC+05:30.</div>
-            </section>
-          : <><h2 className="section-link">Checkpoint 1 · Data Leak Detection</h2><Evaluation key={overview.dataset} run={overview} fetchData={fetchData} /></>}
-        {section === 'investigations' && <LiveInvestigations cases={live.state?.investigations} />}
-        {section === 'performance' && <EmailEvaluation />}
+              <a className="secondary-button" href="#archive">Review CSV investigations</a>
+            </section>}
         </>}
       </div>
     </main>

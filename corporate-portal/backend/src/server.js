@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { ANNOUNCEMENTS, DOCUMENTS, EMPLOYEES, MODULES, OVERVIEW_KPIS } from './data.js';
-import { containmentSecret, emitTelemetry, getRecentTelemetry, toFtoCompatibleCsv } from './telemetry.js';
+import { containmentSecret, emitTelemetry, forwardingStatus, getRecentTelemetry, toFtoCompatibleCsv } from './telemetry.js';
 
 import {
   ID, TOKEN, equalsSecret, isLoopback, matchesPassword, onlyFields, passwordRecord,
@@ -239,6 +239,7 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/internal/containment', requireContainmentSecret);
 app.get('/api/internal/containment/status', (_req, res) => {
   res.json({
+    telemetry: forwardingStatus(),
     active_sessions: Array.from(sessions.values()).filter((session) => session.expires > Date.now())
       .map(({ session_id, employee_id }) => ({ session_id, employee_id })),
     locked_accounts: [...lockedAccounts.values()],
@@ -291,12 +292,14 @@ app.post('/api/internal/containment/unlock', (req, res) => {
   if (!onlyFields(req.body, ['employee_id'])) return res.status(400).json({ error: 'Invalid unlock fields.' });
   const user = usersById.get(req.body?.employee_id);
   if (!user) return res.status(404).json({ error: 'Unknown employee.' });
-  if (lockedAccounts.get(user.employee_id)?.locked_by === LOGIN_LOCK_ACTOR) persistLoginLocks(user.employee_id);
+  const lock = lockedAccounts.get(user.employee_id);
+  if (lock?.locked_by === LOGIN_LOCK_ACTOR) persistLoginLocks(user.employee_id);
   loginFailures.delete(user.employee_id);
   if (lockedAccounts.delete(user.employee_id)) {
     emitTelemetry({
       user, event_type: 'account_unlocked', action: 'unlock', resource: '/security/containment',
       resource_department: user.department, status: 'restored',
+      metadata: { alert_id: lock.alert_id, session_id: lock.session_id },
     });
   }
   return res.json({ unlocked: true, employee_id: user.employee_id });
@@ -543,6 +546,18 @@ app.get('/api/modules/:moduleId', (req, res) => {
   res.json({ module: mod, documents: docs, directory });
 });
 
+// Measure the downloadable file, excluding JSON framing, previews and aborted responses.
+function recordFileResponse(req, res, content, details) {
+  if (req.method === 'HEAD') return;
+  res.once('finish', () => {
+    if (res.statusCode !== 200) return;
+    emitTelemetry({
+      ...details, user: req.portalUser, session: req.portalSession,
+      status: 'success', bytes_transferred: Buffer.byteLength(content, 'utf8'),
+    });
+  });
+}
+
 // Document preview, download, bulk export, and external share
 app.get('/api/documents/:docId', (req, res) => {
   const doc = DOCUMENTS.find((d) => d.id === req.params.docId);
@@ -587,16 +602,12 @@ app.get('/api/documents/:docId/download', (req, res) => {
     return res.status(403).json({ error: 'Access restricted to authorized department members.' });
   }
 
-  emitTelemetry({
-    user: req.portalUser,
-    session: req.portalSession,
+  recordFileResponse(req, res, doc.content, {
     event_type: 'document_downloaded',
     action: 'download',
     resource: doc.resource,
     resource_department: doc.department,
     classification: doc.classification,
-    status: 'success',
-    bytes_transferred: doc.bytes_transferred,
     metadata: { file_id: doc.file_id, filename: doc.filename },
   });
 
@@ -627,25 +638,21 @@ app.post('/api/modules/:moduleId/bulk-export', (req, res) => {
   }
 
   const docs = DOCUMENTS.filter((d) => d.module === mod.id && hasDocumentAccess(req.portalUser, d));
-  const totalBytes = docs.reduce((sum, d) => sum + d.bytes_transferred, 0);
   const bundle = docs.map((d) => `=== ${d.filename} (${d.classification}) ===\n${d.content}`).join('\n\n');
 
-  emitTelemetry({
-    user: req.portalUser,
-    session: req.portalSession,
+  const filename = `${mod.id}-bulk-export.txt`;
+  recordFileResponse(req, res, bundle, {
     event_type: 'bulk_export',
     action: 'export',
-    resource: `/${mod.id}/bulk-export.csv`,
+    resource: `/${mod.id}/${filename}`,
     resource_department: mod.department,
     classification: mod.classification,
-    status: 'success',
-    bytes_transferred: totalBytes,
-    metadata: { file_count: docs.length, filenames: docs.map((d) => d.filename) },
+    metadata: { filename, file_count: docs.length, file_ids: docs.map((d) => d.file_id), filenames: docs.map((d) => d.filename) },
   });
 
   res.json({
-    filename: `${mod.id}-bulk-export.txt`,
-    bytes_transferred: totalBytes,
+    filename,
+    bytes_transferred: Buffer.byteLength(bundle, 'utf8'),
     file_count: docs.length,
     content: bundle,
   });
@@ -689,10 +696,10 @@ app.post('/api/documents/:docId/share', (req, res) => {
     resource_department: doc.department,
     classification: doc.classification,
     status: blocked ? 'blocked' : 'success',
-    bytes_transferred: doc.bytes_transferred,
+    bytes_transferred: 0,
     external_destination: isInternal ? null : destination,
     metadata: {
-      file_id: doc.file_id,
+      file_id: doc.file_id, filename: doc.filename, requested_bytes: doc.bytes_transferred,
       destination_domain: domain,
       destination_type: isInternal ? 'internal' : 'external',
       approval_ref: approved,
@@ -752,11 +759,13 @@ app.get('/api/telemetry/events', (req, res) => {
 });
 
 app.get('/api/telemetry/export', (req, res) => {
-  emitTelemetry({ user: req.portalUser, session: req.portalSession, event_type: 'telemetry_exported',
+  const csv = toFtoCompatibleCsv();
+  recordFileResponse(req, res, csv, { event_type: 'telemetry_exported',
+    metadata: { filename: 'corporate-portal-telemetry.csv' },
     action: 'export', resource: '/admin/telemetry/export.csv', resource_department: 'IT', classification: 'RESTRICTED' });
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', 'attachment; filename="corporate-portal-telemetry.csv"');
-  res.send(toFtoCompatibleCsv());
+  res.send(csv);
 });
 
 app.use('/api', (_req, res) => res.status(404).json({ error: 'API endpoint not found.' }));
