@@ -11,7 +11,13 @@ export default defineConfig({
     port: uiPort,
     host: '127.0.0.1',
     proxy: {
-      '/api': `http://127.0.0.1:${apiPort}`,
+      '/api': {
+        target: `http://127.0.0.1:${apiPort}`,
+        xfwd: false,
+        configure(proxy) {
+          proxy.on('proxyReq', (outgoing) => outgoing.removeHeader('X-FTO-Containment-Secret'));
+        },
+      },
     },
   },
 });

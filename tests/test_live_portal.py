@@ -89,14 +89,16 @@ def test_failed_logins_use_recorded_window_without_unauthenticated_lockout():
     assert not monitor.snapshot(True)["alerts"]
 
 
-def test_manual_controls_and_critical_signal_with_auto_disabled(tmp_path):
+def test_manual_controls_and_critical_signal_with_auto_disabled(monkeypatch):
     portal = PortalDouble()
     app = Flask(__name__)
     app.register_error_handler(ValueError, lambda error: (jsonify(error=str(error)), 422))
+    value = uuid4().hex + uuid4().hex
+    monkeypatch.setenv("CONTAINMENT_SHARED_SECRET", value)
     register_live(app, [], portal)
     client = app.test_client()
     ingest = "/api/events/ingest"
-    secret = {"X-FTO-Containment-Secret": "fto-local-containment-key"}
+    secret = {"X-FTO-Containment-Secret": value}
     assert client.post(ingest, json=event()).status_code == 401
     assert client.post(ingest, json={}, headers=secret).status_code == 422
     assert client.post("/api/live/reset", json={}, headers={"Origin": "https://outside.example"}).status_code == 403
@@ -120,3 +122,36 @@ def test_failed_containment_is_not_reported_as_a_lock():
     assert state["counts"]["locked"] == 0 and state["alerts"][0]["status"] == "open"
     assert state["actions"][0]["action"] == "lock_failed"
     assert state["alerts"][0]["containment_error"]
+
+
+@pytest.mark.parametrize(("vector", "risk", "tag"), [
+    ("forced_browsing_admin_endpoint", 100, "T1548"),
+    ("idor_object_access", 45, "T1530"),
+    ("path_traversal_attempt", 45, "T1083"),
+    ("mass_assignment_or_header_tampering", 100, "T1098"),
+    ("token_manipulation_or_replay", 100, "T1550"),
+    ("session_hijack_suspected", 100, "T1550"),
+    ("containment_self_unlock_attempt", 100, "T1562"),
+    ("brute_force_or_enumeration", 45, "T1110"),
+])
+def test_live_security_event_policy(vector, risk, tag):
+    portal = PortalDouble()
+    monitor = LiveMonitor({}, portal)
+    violation = event(status="blocked")
+    violation["metadata"]["vector"] = vector
+    monitor.ingest(violation)
+    monitor.executor.shutdown(wait=True)
+    snapshot = monitor.snapshot(True)
+    assert snapshot["events"][0]["technical_violation"]["tag"] == tag
+    assert snapshot["alerts"][0]["risk"] == risk
+    assert bool(portal.commands) == (risk == 100)
+
+
+def test_unattributed_critical_event_never_locks_an_account():
+    portal = PortalDouble()
+    monitor = LiveMonitor({}, portal)
+    violation = event(session="sess_unauthenticated", status="blocked", employee_id="UNKNOWN")
+    violation["metadata"]["vector"] = "containment_self_unlock_attempt"
+    monitor.ingest(violation)
+    assert monitor.snapshot(True)["events"][0]["severity"] == "Critical"
+    assert not portal.commands

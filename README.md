@@ -4,9 +4,9 @@ FTO generates synthetic corporate activity, detects potential data leaks in raw 
 
 ### Live Access Monitor
 
-The local Northstar Corporate Portal forwards its 21-field telemetry to FTO on port 5000 while keeping its JSONL log. High alerts start at 45 points and Critical alerts start at 80 points or an explicit policy trigger. The monitor shows observed context, supporting events, risk contributions and the related ATT&CK references. The tags are analyst context for simulated portal behavior. [MITRE ATT&CK](https://attack.mitre.org/)
+The local Northstar Corporate Portal forwards its 21-field telemetry to FTO on port 5000 while keeping its JSONL log. High alerts start at 45 points and Critical alerts start at 80 points or an explicit policy trigger. The monitor shows the blocked operation, risk contributions and related ATT&CK references. [MITRE ATT&CK](https://attack.mitre.org/techniques/)
 
-Critical alerts automatically lock the portal account by default. The portal revokes every token for the account and enforces HTTP 423 across protected routes. Analysts can toggle automatic containment, lock or unlock an account, and escalate a live alert into Investigations. Live cases and audit entries have a separate in-memory store. Checkpoint 1 and 2 validation use their original datasets and labels. See [portal setup and verification](corporate-portal/README.md#run-the-integrated-demo).
+Critical alerts tied to an authenticated employee session automatically lock the portal account by default. The portal revokes every token for the account and enforces HTTP 423 across protected routes. Analysts can toggle automatic containment, lock or unlock an account, and escalate a live alert into Investigations. Live cases and audit entries have a separate in-memory store. Checkpoint 1 and 2 validation use their original datasets and labels. [Portal setup and verification](corporate-portal/README.md#local-setup)
 
 ## Checkpoint 2 · Email Security
 

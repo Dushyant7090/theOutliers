@@ -30,6 +30,17 @@ AUTH_FAILURE_WINDOW = timedelta(minutes=5)
 PRE_AUTH = {"auth_login_attempt", "auth_login_failed"}
 CONTROL_EVENTS = {"session_terminated_account_locked", "account_unlocked", "blocked_login_locked_account", "blocked_session_request"}
 ACTIVE = {"open", "escalated", "contained"}
+TECHNICAL_VECTORS = {
+    "forced_browsing_admin_endpoint": (100, "The portal denied access to an administrator-only endpoint.", "T1548"),
+    "idor_object_access": (45, "The session requested a resource outside its authorized department or repository.", "T1530"),
+    "path_traversal_attempt": (45, "The requested resource identifier failed the portal's path validation.", "T1083"),
+    "mass_assignment_or_header_tampering": (100, "The request supplied client-controlled identity or permission fields.", "T1098"),
+    "token_manipulation_or_replay": (100, "The portal rejected an unrecognized or revoked authentication token.", "T1550"),
+    "session_hijack_suspected": (100, "An existing session appeared with a different IP address or User-Agent.", "T1550"),
+    "containment_bypass_attempt": (100, "The portal denied a request to its internal containment service.", "T1562"),
+    "containment_self_unlock_attempt": (100, "The portal rejected an unauthorized request to unlock an account.", "T1562"),
+    "brute_force_or_enumeration": (45, "The request rate exceeded the portal's security threshold.", "T1110"),
+}
 
 
 def now():
@@ -145,6 +156,8 @@ class LiveMonitor:
             self.total += 1
             employee = event["employee_id"]
             kind = event["event_type"]
+            vector = event["metadata"].get("vector")
+            technical = TECHNICAL_VECTORS.get(vector) if isinstance(vector, str) and event["status"] == "blocked" else None
             key = employee, event["session_id"]
             state = None
             if kind not in CONTROL_EVENTS and employee != "UNKNOWN" and event["session_id"] != "sess_unauthenticated":
@@ -155,11 +168,19 @@ class LiveMonitor:
             if state and not state["closed"]:
                 forced = self.triage(event, observed, state, was)
             risk = state["risk"] if state else 0
+            if technical and (not state or state["closed"]):
+                risk = max(risk, technical[0])
             item = dict(event, sequence=self.total, observed_at=observed.isoformat(), risk_delta=risk - was, risk=risk,
-                        severity="Critical" if forced or risk >= 80 else "High" if risk >= 45 else "Medium" if risk >= 36 else "Low")
+                        severity="Critical" if forced or risk >= 80 else "High" if risk >= 45 else "Medium" if risk >= 36 else "Low",
+                        technical_violation=({"vector": vector, "reason": technical[1], "tag": technical[2]} if technical else None))
             self.events.append(item)
             if state:
                 state["timeline"].append(item)
+                if technical and state["closed"] and state["alert"] and state["alert"] in self.alerts:
+                    alert = self.alerts[state["alert"]]
+                    alert["timeline"] = list(state["timeline"])
+                    if alert["id"] in self.investigations:
+                        self.investigations[alert["id"]].update(deepcopy(alert))
                 if kind == "auth_logout":
                     state["closed"] = True
                 if not state["closed"] and kind not in PRE_AUTH and (risk >= 45 or forced):
@@ -199,10 +220,11 @@ class LiveMonitor:
             return False
         if kind in PRE_AUTH:
             return False
-        if not event["device_managed"]:
+        if not event["device_managed"] and event["metadata"].get("device_posture") != "unknown":
             state["context"].add("Unmanaged device")
             hit("unmanaged", 25, "The portal reported an unmanaged device.", ["T1078"])
-        if ip_address(event["ip_address"]) not in OFFICE_NETWORK:
+        address = ip_address(event["ip_address"])
+        if not address.is_loopback and address not in OFFICE_NETWORK:
             state["context"].add("External IP")
             hit("external_ip", 25, "The IP address is outside the Bengaluru office network.", ["T1078"])
         if self.outside_hours(event, observed, profile):
@@ -215,6 +237,11 @@ class LiveMonitor:
         contextual = max(previous, state["risk"]) >= 35
         sensitive = event["classification"].upper() in {"CONFIDENTIAL", "RESTRICTED"}
         target = event["resource_department"]
+        vector = event["metadata"].get("vector")
+        if isinstance(vector, str) and vector in TECHNICAL_VECTORS and status == "blocked":
+            points, reason, tag = TECHNICAL_VECTORS[vector]
+            hit(vector, points, reason, [tag], repeat=True)
+            return points >= 80
         if kind == "unauthorized_access_attempt" and status == "blocked" and target not in {department, "Shared"}:
             hit("cross_department", 40, f"The portal blocked access from {department} to a restricted {target} resource.",
                 ["T1087", "T1530"], repeat=True)
@@ -356,7 +383,8 @@ class LiveMonitor:
 
 
 def register_live(app, directory_paths, portal=None):
-    secret = os.environ.get("CONTAINMENT_SHARED_SECRET") or "fto-local-containment-key"
+    configured = os.environ.get("CONTAINMENT_SHARED_SECRET", "")
+    secret = configured if len(configured) >= 32 else ""
     monitor = LiveMonitor(employee_directory(directory_paths), portal or PortalControl(secret))
     api = Blueprint("live_portal", __name__)
 
@@ -384,7 +412,7 @@ def register_live(app, directory_paths, portal=None):
 
     @api.post("/api/events/ingest")
     def ingest():
-        if not compare_digest(request.headers.get("X-FTO-Containment-Secret", "").encode(), secret.encode()):
+        if not secret or not compare_digest(request.headers.get("X-FTO-Containment-Secret", "").encode(), secret.encode()):
             return jsonify(error="Portal telemetry authentication required."), 401
         sequence, duplicate = monitor.ingest(request.get_json(silent=True))
         return jsonify(accepted=True, sequence=sequence, duplicate_or_stale=duplicate), 200 if duplicate else 202

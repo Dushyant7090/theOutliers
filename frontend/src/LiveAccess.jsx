@@ -67,7 +67,8 @@ function EventTable({ rows }) {
     <tbody>{rows.map((event) => <tr key={event.event_id}>
       <td>{localTime.format(new Date(event.observed_at))}</td>
       <td>{event.employee_name}<small>{event.employee_id}</small></td>
-      <td>{human(event.event_type)}</td>
+      <td>{human(event.event_type)}{event.technical_violation && <small title={event.technical_violation.reason}>
+        {human(event.technical_violation.vector)} · {event.technical_violation.tag}</small>}</td>
       <td>{event.resource}</td>
       <td>{event.device_managed ? 'Managed' : 'Unmanaged'}<small>{event.ip_address}</small></td>
       <td>{event.risk_delta > 0 ? '+' : ''}{event.risk_delta}</td>
@@ -85,7 +86,9 @@ function Evidence({ alert }) {
     </div>
     <h3>Why it was flagged</h3>
     <ul>{alert.rules.map((rule) => <li key={rule.id}>{rule.reason} <small>+{rule.points} per hit
-      {rule.hits > 1 ? ' · ' + rule.hits + ' hits' : ''}</small></li>)}</ul>
+      {rule.hits > 1 ? ' · ' + rule.hits + ' hits' : ''}</small>
+      {alert.timeline.some((event) => event.technical_violation?.vector === rule.id) &&
+        <small> · {human(rule.id)}</small>}</li>)}</ul>
     <details><summary>Session timeline · {alert.timeline.length} events</summary>
       <EventTable rows={[...alert.timeline].sort((a, b) => a.observed_at.localeCompare(b.observed_at) || a.sequence - b.sequence)} />
     </details>

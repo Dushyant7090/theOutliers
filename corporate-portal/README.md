@@ -1,54 +1,42 @@
-# Northstar Enterprise — Corporate Employee Portal (`corporate-portal/`)
+# Northstar Enterprise Corporate Portal
 
-A corporate intranet demo that runs inside `corporate-portal/` and forwards its security telemetry to FTO when the Live Access Monitor is running.
+Northstar runs locally on port 5175 (React) and port 8005 (Express). FTO runs on port 5000. Northstar sends its 21-field audit events to FTO and appends them to `backend/logs/telemetry.jsonl`. Employee and administrator credentials are provided at startup for the fictional identities in `backend/src/data.js`. Accounts without a configured password cannot sign in.
 
-## Ports & Architecture
+## Local setup
 
-- **Frontend (React + Vite + Tailwind CSS v4):** `http://localhost:5175` (proxies `/api` to backend)
-- **Backend (Node.js + Express):** `http://localhost:8005`
-- **Telemetry Log Output:** `corporate-portal/backend/logs/telemetry.jsonl` (structured JSON events aligned with FTO's log schema)
+Install dependencies from the repository root.
 
-## Quick Start (Single Command)
-
-```bash
-cd corporate-portal
-npm run install:all
-npm start
+```powershell
+python -m pip install -r requirements.txt
+npm --prefix frontend ci
+npm --prefix frontend run build
+npm --prefix corporate-portal run install:all
 ```
 
-Then open **http://127.0.0.1:5175**.
+Configure a random `CONTAINMENT_SHARED_SECRET` of at least 32 characters in the environment shared by Flask and Node. Configure `PORTAL_ACCOUNT_PASSWORDS` as a JSON object keyed by employee ID. For example, this PowerShell snippet prompts locally and configures the Sales account for that terminal session.
 
-## Seeded Employee Accounts (Aligned with FTO `employees.csv`)
+```powershell
+$env:CONTAINMENT_SHARED_SECRET = python -c "import secrets; print(secrets.token_urlsafe(32))"
+$portalPassword = Read-Host "Sales account password (at least 12 characters)" -MaskInput
+$env:PORTAL_ACCOUNT_PASSWORDS = @{ "EMP-0010" = $portalPassword } | ConvertTo-Json -Compress
+Remove-Variable portalPassword
+```
 
-All accounts can also be filled in one click via the collapsible **Demo Accounts** drawer on the login screen.
-
-| Employee ID | Name | Department | Role | Email | Password |
-| --- | --- | --- | --- | --- | --- |
-| `EMP-0010` | Ryan Munoz | Sales | Sales Lead | `employee0010@fto.example` | `Northstar@Sales10` |
-| `EMP-0007` | Abigail Shaffer | Finance | Finance Lead | `employee0007@fto.example` | `Northstar@Fin07` |
-| `EMP-0002` | Noah Rhodes | HR | People Lead | `employee0002@fto.example` | `Northstar@HR02` |
-| `EMP-0005` | Cristian Santos | Engineering | Engineering Lead | `employee0005@fto.example` | `Northstar@Eng05` |
-| `EMP-0006` | Connie Lawrence | Engineering | Engineer | `employee0006@fto.example` | `Northstar@Eng06` |
-| `EMP-0001` | Allison Hill | IT | Operations Lead | `employee0001@fto.example` | `Northstar@Ops01` |
-| `EMP-0003` | Angie Henderson | IT | Administrator (`ADMIN`) | `employee0003@fto.example` | `Northstar@Admin03` |
-
-## Features & Security Telemetry
-
-- **Session Context Toggle:** Configure `Managed` vs `Unmanaged` device, `Bengaluru Office` vs `External IP`, and `Business Hours` vs `Off-Hours (02:15 AM IST)` at sign-in.
-- **Departmental Vaults:** Executive Overview, Sales & Revenue (`CONFIDENTIAL`), Finance Vault (`RESTRICTED`), HR & People (`CONFIDENTIAL`), Operations & Engineering (`RESTRICTED`), and Admin & IAM Console (`ADMIN ONLY`).
-- **Interactive Security Events:** Every login/logout, view, file download, bulk export, external share attempt, cross-department `403`, and privilege-escalation attempt emits structured JSON telemetry with `UTC+05:30` timestamps.
-- **FTO forwarding:** Events append to the local JSONL log and forward in order to `http://127.0.0.1:5000/api/events/ingest` by default. Failed deliveries retry while the portal is running. The HTTP response to the employee does not wait for FTO.
-- **Account containment:** A shared-secret authenticated request from FTO locks an account and revokes all its active sessions. Browser tabs poll session status every 1.5 seconds and share lockout notices across tabs. Unlocking permits a fresh sign-in. Revoked tokens remain invalid.
-
-### Run the integrated demo
-
-Install dependencies with `npm --prefix corporate-portal run install:all`. Copy `corporate-portal/.env.example` to `corporate-portal/.env` if you need to change a default. Build the main FTO frontend with `npm --prefix frontend run build`, then run these commands from the repository root in separate terminals:
+Start both processes with those same environment values.
 
 ```powershell
 python -m flask --app app run --host 127.0.0.1 --port 5000
 node corporate-portal/start.mjs
 ```
 
-Open [Live Access Monitor](http://127.0.0.1:5000/#live) and the [Corporate Portal](http://127.0.0.1:5175/). The portal API stays on port 8005. Both services share the local demo secret in the example configuration. Set the same `CONTAINMENT_SHARED_SECRET` in the Flask environment and the portal configuration if changing it. Keep these services on loopback. The demo exposes test credentials and simulates device trust, network and working-hour context. External shares require a reference configured in `PORTAL_APPROVED_SHARE_REFS`.
+Open the [Corporate Portal](http://127.0.0.1:5175/) and the [FTO Live Access Monitor](http://127.0.0.1:5000/#live). The Sales fixture signs in as `employee0010@fto.example` with the password you configured. Other fictional accounts can be enabled by adding their employee IDs to the same JSON object before starting Northstar. The two startup commands are long-running. Run them in separate terminals with the same secret, or start them as child processes of the configured shell. The portal can also read its settings from `corporate-portal/.env`. Keep secrets out of version control.
 
-Run `python tests/check_live_portal.py` with the three services started and no existing sessions under the Sales demo account. It verifies ordinary Sales access, two-session containment after a Finance access denial, blocked sign-in, unlock, reset and the benchmark API values. FTO resets its live state and releases its own recorded locks. Portal session and account lock registries are in memory and reset on portal restart, while its telemetry JSONL log remains available.
+## Authorization and containment
+
+- Northstar offers only the modules returned by its server-side permission check. Document reads, downloads, exports and sharing are independently checked against the session identity, department and repository permissions. IAM management and raw audit APIs require the administrator role.
+- Sessions use opaque tokens, expire after eight hours and are checked against the connection IP and User-Agent. The portal records the socket address and does not trust forwarded client headers. The local Vite proxy therefore appears as loopback.
+- The containment API accepts loopback service requests with the configured shared secret. Browser requests and failed service authentication are rejected. FTO can revoke every active session on an attributed Critical alert. Critical evidence without a verified account remains visible in the activity stream without locking an employee.
+- The live monitor shows the technical vector alongside the blocked request. Its ATT&CK tags are analyst references for the reported behavior. [MITRE ATT&CK](https://attack.mitre.org/techniques/)
+- Credentials are hashed for verification in memory. Sessions, active locks, live alerts and rate limits are process-local. The JSONL audit log survives a restart. Deploying to a shared production environment would require durable session and policy storage, managed credentials and a verified TLS/proxy setup. [Express security guidance](https://expressjs.com/en/advanced/best-practice-security/)
+
+Run `python -m pytest -q` for the live scoring and containment tests. With the three services running and `EMP-0010` provisioned, run `python tests/check_live_portal.py` from the configured shell for the authorization and CP1/CP2 regression checks. Use disposable service instances because the check resets FTO's live state and uses the Sales account.

@@ -103,7 +103,7 @@ export function DocumentDrawer({ document, token, onClose, onOpenShare, onDownlo
   );
 }
 
-export function ShareExternalModal({ document, token, onClose, onCompleted }) {
+export function ShareExternalModal({ document, token, onClose }) {
   const [destination, setDestination] = useState('');
   const [justification, setJustification] = useState('');
   const [approvalRef, setApprovalRef] = useState('');
@@ -123,10 +123,8 @@ export function ShareExternalModal({ document, token, onClose, onCompleted }) {
         body: { destination, justification, approval_ref: approvalRef },
       });
       setFeedback({ type: 'ok', message: res.message });
-      onCompleted?.();
     } catch (err) {
       setFeedback({ type: 'error', message: err.message });
-      onCompleted?.();
     } finally {
       setBusy(false);
     }
@@ -169,7 +167,7 @@ export function ShareExternalModal({ document, token, onClose, onCompleted }) {
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Approval Reference <span className="text-slate-400 font-normal">(leave blank to simulate unapproved transfer)</span>
+              Approval reference
             </label>
             <input
               type="text"

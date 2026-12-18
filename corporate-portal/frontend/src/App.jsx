@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Activity, ArrowUpRight, Briefcase, Building2, Cpu, Download, Eye, FileSpreadsheet,
+  ArrowUpRight, Briefcase, Building2, Cpu, Download, Eye, FileSpreadsheet,
   FolderArchive, Landmark, LayoutDashboard, LogOut, Send, Shield, ShieldCheck, Users,
 } from 'lucide-react';
 import { portalFetch, triggerDownload } from './api';
@@ -31,17 +31,6 @@ export default function App() {
   const [shareDoc, setShareDoc] = useState(null);
   const [toast, setToast] = useState('');
   const [search, setSearch] = useState('');
-  const [myEvents, setMyEvents] = useState([]);
-
-  async function refreshMyTelemetry(token) {
-    try {
-      const res = await portalFetch('/api/telemetry/events?limit=15', { token });
-      setMyEvents(res.events || []);
-    } catch {
-      // ignore
-    }
-  }
-
   function showNotice(msg) {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 4000);
@@ -62,11 +51,9 @@ export default function App() {
         const res = await portalFetch(`/api/modules/${modId}`, { token: sessionToken });
         setModuleData(res);
       }
-      refreshMyTelemetry(sessionToken);
     } catch (err) {
       if (err.status === 403) {
         setRestricted(err.payload);
-        refreshMyTelemetry(sessionToken);
       } else {
         showNotice(err.message);
       }
@@ -93,7 +80,6 @@ export default function App() {
       setRestricted(null);
       setPreviewDoc(null);
       setShareDoc(null);
-      setMyEvents([]);
     }
     function onLocked(event) {
       showLock(event.detail);
@@ -142,7 +128,6 @@ export default function App() {
     try {
       const res = await portalFetch(`/api/documents/${docMeta.id}`, { token: auth.token });
       setPreviewDoc(res.document);
-      refreshMyTelemetry(auth.token);
     } catch (err) {
       showNotice(err.message);
     }
@@ -152,7 +137,6 @@ export default function App() {
     try {
       await triggerDownload(`/api/documents/${docMeta.id}/download`, docMeta.filename, auth.token);
       showNotice(`Downloaded ${docMeta.filename} (${(docMeta.bytes_transferred / 1024).toFixed(1)} KiB).`);
-      refreshMyTelemetry(auth.token);
     } catch (err) {
       showNotice(err.message);
     }
@@ -171,7 +155,6 @@ export default function App() {
       a.remove();
       URL.revokeObjectURL(url);
       showNotice(`Bulk export completed: ${res.file_count} files (${(res.bytes_transferred / 1024).toFixed(1)} KiB).`);
-      refreshMyTelemetry(auth.token);
     } catch (err) {
       showNotice(err.message);
     }
@@ -231,7 +214,7 @@ export default function App() {
           <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             Enterprise Modules
           </div>
-          {NAV_ITEMS.map(({ id, label, icon: Icon, badge }) => {
+          {NAV_ITEMS.filter((item) => item.id === 'overview' || overviewData?.modules.some((mod) => mod.id === item.id)).map(({ id, label, icon: Icon, badge }) => {
             const active = activeModule === id;
             return (
               <button
@@ -271,8 +254,7 @@ export default function App() {
               {user.employee_id} · {user.department} · {user.role}
             </div>
             <div className="mt-1.5 inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-400">
-              <span className={`h-1.5 w-1.5 rounded-full ${ctx.deviceManaged ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-              {ctx.deviceManaged ? 'Managed' : 'Unmanaged'} · {ctx.ipAddress}
+              {ctx.ipAddress}
             </div>
           </div>
           <button
@@ -308,11 +290,6 @@ export default function App() {
               <span className="font-medium text-slate-800">{ctx.location}</span>
               <span className="text-slate-300">|</span>
               <span className="font-mono text-[11px]">{session.session_id}</span>
-              {ctx.timeContext === 'off_hours' && (
-                <span className="ml-1 rounded bg-amber-100 text-amber-800 px-1.5 py-0.5 text-[10px] font-semibold">
-                  02:15 IST
-                </span>
-              )}
             </div>
           </div>
         </header>
@@ -330,9 +307,7 @@ export default function App() {
             </div>
           ) : restricted ? (
             <AccessRestricted
-              restricted={restricted}
-              token={auth.token}
-              onEventRecorded={() => refreshMyTelemetry(auth.token)}
+              onReturn={() => openModule('overview')}
             />
           ) : activeModule === 'admin' ? (
             <AdminConsole token={auth.token} />
@@ -388,7 +363,6 @@ export default function App() {
                       >
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-slate-900 truncate">{mod.title}</div>
-                          <div className="text-[11px] text-slate-500">{mod.accessible ? 'Authorized' : 'Restricted access'}</div>
                         </div>
                         <div className="flex items-center gap-2">
                           <ClassificationBadge level={mod.classification} />
@@ -550,40 +524,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Compact Session Activity Audit Strip */}
-          {myEvents.length > 0 && activeModule !== 'admin' && (
-            <details className="rounded-2xl border border-slate-200 bg-white px-5 py-3.5 text-xs">
-              <summary className="cursor-pointer font-medium text-slate-700 flex items-center justify-between">
-                <span className="inline-flex items-center gap-2">
-                  <Activity className="h-3.5 w-3.5 text-slate-500" />
-                  My Recent Portal Telemetry ({myEvents.length} events recorded)
-                </span>
-                <span className="text-[11px] text-slate-400">UTC+05:30</span>
-              </summary>
-              <div className="mt-3 overflow-x-auto border-t border-slate-100 pt-2">
-                <table className="w-full text-left text-[11px]">
-                  <thead>
-                    <tr className="text-slate-400">
-                      <th className="py-1 pr-3 font-medium">Timestamp</th>
-                      <th className="py-1 pr-3 font-medium">Event</th>
-                      <th className="py-1 pr-3 font-medium">Resource</th>
-                      <th className="py-1 font-medium">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {myEvents.slice(0, 6).map((ev) => (
-                      <tr key={ev.event_id}>
-                        <td className="py-1.5 pr-3 font-mono text-slate-500">{ev.timestamp}</td>
-                        <td className="py-1.5 pr-3 font-mono text-slate-800">{ev.event_type}</td>
-                        <td className="py-1.5 pr-3 font-mono text-slate-600">{ev.resource}</td>
-                        <td className="py-1.5 font-semibold text-slate-700">{ev.status}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </details>
-          )}
         </main>
       </div>
 
@@ -594,7 +534,6 @@ export default function App() {
         onOpenShare={(doc) => { setPreviewDoc(null); setShareDoc(doc); }}
         onDownloaded={(doc) => {
           showNotice(`Downloaded ${doc.filename}.`);
-          refreshMyTelemetry(auth.token);
         }}
       />
 
@@ -602,7 +541,6 @@ export default function App() {
         document={shareDoc}
         token={auth.token}
         onClose={() => setShareDoc(null)}
-        onCompleted={() => refreshMyTelemetry(auth.token)}
       />
     </div>
   );
