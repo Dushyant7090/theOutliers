@@ -11,4 +11,7 @@ data/*
 !data/sample/raw/
 !data/sample/evaluation/
 *.log
+*.ca-key
+vault.key
+vault.sqlite3*
 corporate-portal/backend/logs/login-locks.json*

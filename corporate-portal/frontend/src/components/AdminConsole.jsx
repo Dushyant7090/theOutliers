@@ -1,3 +1,4 @@
+import { AccessControl } from './Vault';
 import { useEffect, useState } from 'react';
 import { Shield, ToggleLeft, ToggleRight } from 'lucide-react';
 import { portalFetch } from '../api';
@@ -47,6 +48,7 @@ export default function AdminConsole({ token }) {
 
   return (
     <div className="space-y-6">
+      <AccessControl token={token} users={users} />
       {error && (
         <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
           {error}

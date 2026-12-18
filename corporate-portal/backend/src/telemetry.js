@@ -150,7 +150,7 @@ function csvField(value) {
 
 export function toFtoCompatibleCsv() {
   const header = 'event_id,timestamp,employee_id,session_id,device_id,event_type,action,resource,classification,status,device_managed,ip_address,bytes_transferred,external_destination';
-  const rows = recentEvents.map((e) => [
+  const rows = recentEvents.filter((e) => e.event_type !== "honeytoken_triggered").map((e) => [
     e.event_id,
     e.timestamp,
     e.employee_id,

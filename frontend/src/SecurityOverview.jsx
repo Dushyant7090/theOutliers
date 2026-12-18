@@ -1,7 +1,8 @@
+import { Targeted } from './Forensics';
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, ChevronRight, FileLock2, Monitor, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { bytes, number } from './format';
-import { liveRequest, localTime, useLiveData } from './LiveAccess';
+import { CaseTimeline, liveRequest, localTime, useLiveData } from './LiveAccess';
 
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });
 const time = (stamp) => clock.format(new Date(stamp * 1000));
@@ -84,6 +85,9 @@ export default function SecurityOverview({ live, inspect }) {
   const summary = data || (last?.hours === hours ? last : null);
   const totals = summary?.totals;
   const { state, offline } = live;
+  const [selectedCase, setSelectedCase] = useState('');
+  const current = selectedCase || state?.investigations[0]?.investigation_id;
+  const { data: detail } = useLiveData(current && 'cases/' + current);
   const connected = state?.connected && !offline;
   const cases = new Map(state?.investigations.map((item) => [item.employee_id + ':' + item.session_id, item.investigation_id]));
 
@@ -119,11 +123,20 @@ export default function SecurityOverview({ live, inspect }) {
       <Metric icon={FileLock2} title="Blocked shares" value={totals?.blocked}
         label={(totals?.approved ?? '—') + ' approved requests · ' + hours + 'h'} />
     </div>
+    <Targeted state={state} />
     <div className="overview-panels">
       {summary ? <VolumeChart data={summary} bucket={bucket} select={filter} /> :
         <section className="panel placeholder">{error ? 'Transfer history unavailable' : 'Loading activity…'}</section>}
       <ReviewQueue alerts={state?.alerts || []} inspect={inspect} />
     </div>
+    {current && <section className="panel live-case">
+      <div className="panel-heading"><select aria-label="Case timeline" value={current} onChange={(e) => setSelectedCase(e.target.value)}>
+        {state.investigations.map((entry) => <option key={entry.investigation_id} value={entry.investigation_id}>
+          {entry.employee_name} · {entry.session_id}</option>)}
+      </select><a className="report-link" href={'#investigations/' + current}>Open case</a></div>
+      {detail && <details><summary>Cross-checkpoint timeline · {detail.timeline.length} events</summary>
+        <CaseTimeline key={current} detail={detail} /></details>}
+    </section>}
     <section className="panel transfer-feed">
       <div className="panel-heading">
         <div><h2>Transfer log</h2><p>Share approvals record permission only.</p></div>

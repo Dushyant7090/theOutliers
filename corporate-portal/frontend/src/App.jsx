@@ -1,3 +1,6 @@
+import { Vault } from './components/Vault';
+import BranchComms from './components/BranchComms';
+import './workspace.css';
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowUpRight, Briefcase, Building2, Cpu, Download, Eye, FileSpreadsheet,
@@ -11,6 +14,8 @@ import AdminConsole from './components/AdminConsole';
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Executive Overview', icon: LayoutDashboard, badge: null },
+  { id: 'branches', label: 'Branch Comms', icon: Send },
+  { id: 'vault', label: 'Corporate Vault', icon: FolderArchive },
   { id: 'sales', label: 'Sales & Revenue', icon: Briefcase, badge: 'CONFIDENTIAL' },
   { id: 'finance', label: 'Finance Vault', icon: Landmark, badge: 'RESTRICTED' },
   { id: 'hr', label: 'HR & People', icon: Users, badge: 'CONFIDENTIAL' },
@@ -52,6 +57,7 @@ export default function App() {
   const [previewDoc, setPreviewDoc] = useState(null);
   const [shareDoc, setShareDoc] = useState(null);
   const [toast, setToast] = useState('');
+  const [readOnly, setReadOnly] = useState(false);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -100,6 +106,7 @@ export default function App() {
     setLoading(true);
     setSearch('');
     try {
+      if (modId === 'branches' || modId === 'vault') return;
       if (modId === 'overview') {
         const res = await portalFetch('/api/overview', { token: sessionToken });
         setOverviewData(res);
@@ -151,9 +158,10 @@ export default function App() {
       if (!auth?.token || inFlight) return;
       inFlight = true;
       try {
-        await portalFetch('/api/auth/session', {
+        const status = await portalFetch('/api/auth/session', {
           token: auth.token, signal: AbortSignal.any([polling.signal, AbortSignal.timeout(1400)]),
         });
+        if (!polling.signal.aborted) setReadOnly(status.restricted);
       } catch (error) {
         if (!polling.signal.aborted && error.status === 401) {
           saveSessionToken(null);
@@ -205,7 +213,7 @@ export default function App() {
   async function downloadDocument(docMeta) {
     try {
       await triggerDownload(`/api/documents/${docMeta.id}/download`, docMeta.filename, auth.token);
-      showNotice(`Downloaded ${docMeta.filename} (${docMeta.bytes_transferred.toLocaleString()} B).`);
+      showNotice('Downloaded ' + docMeta.filename);
     } catch (err) {
       showNotice(err.message);
     }
@@ -244,7 +252,7 @@ export default function App() {
           onClick={async () => {
             if (revokedToken.current) {
               try {
-                await portalFetch('/api/auth/session', { token: revokedToken.current, notifyLocked: false });
+                const status = await portalFetch('/api/auth/session', { token: revokedToken.current, notifyLocked: false });
               } catch (error) {
                 if (error.status !== 401 && error.payload?.locked !== false) return;
               }
@@ -293,7 +301,7 @@ export default function App() {
           <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
             Enterprise Modules
           </div>
-          {NAV_ITEMS.filter((item) => item.id === 'overview' || overviewData?.modules.some((mod) => mod.id === item.id)).map(({ id, label, icon: Icon, badge }) => {
+          {NAV_ITEMS.filter((item) => ['overview','branches','vault'].includes(item.id) || overviewData?.modules.some((mod) => mod.id === item.id)).map(({ id, label, icon: Icon, badge }) => {
             const active = activeModule === id;
             return (
               <button
@@ -380,6 +388,7 @@ export default function App() {
             </div>
           )}
 
+          {readOnly && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Read-only vault mode · Downloads and shares restricted by FTO</p>}
           {loading ? (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
               Loading corporate workspace…
@@ -388,6 +397,10 @@ export default function App() {
             <AccessRestricted
               onReturn={() => openModule('overview')}
             />
+          ) : activeModule === 'branches' ? (
+            <BranchComms auth={auth} />
+          ) : activeModule === 'vault' ? (
+            <Vault auth={auth} preview={previewDocument} download={downloadDocument} share={setShareDoc} restricted={readOnly} />
           ) : activeModule === 'admin' ? (
             <AdminConsole token={auth.token} />
           ) : activeModule === 'overview' && overviewData ? (
@@ -475,7 +488,7 @@ export default function App() {
                         <button type="button" onClick={() => previewDocument(doc)} className="text-xs font-medium text-slate-800 hover:underline inline-flex items-center gap-1">
                           <Eye className="h-3.5 w-3.5" /> View
                         </button>
-                        <button type="button" onClick={() => downloadDocument(doc)} className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 ml-auto">
+                        <button type="button" disabled={readOnly || doc.view_only} onClick={() => downloadDocument(doc)} className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 ml-auto">
                           <Download className="h-3.5 w-3.5" /> Download
                         </button>
                       </div>
@@ -499,7 +512,7 @@ export default function App() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => bulkExport(moduleData.module.id)}
+                    disabled={readOnly} onClick={() => bulkExport(moduleData.module.id)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
                   >
                     <FolderArchive className="h-3.5 w-3.5" />
@@ -545,14 +558,14 @@ export default function App() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => downloadDocument(doc)}
+                                disabled={readOnly || doc.view_only} onClick={() => downloadDocument(doc)}
                                 className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                               >
                                 <Download className="h-3 w-3" /> Download
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setShareDoc(doc)}
+                                disabled={readOnly || doc.view_only} onClick={() => setShareDoc(doc)}
                                 className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                               >
                                 <Send className="h-3 w-3" /> Share
@@ -607,7 +620,7 @@ export default function App() {
       </div>
 
       <DocumentDrawer
-        document={previewDoc}
+        document={previewDoc && { ...previewDoc, view_only: readOnly || previewDoc.view_only }}
         token={auth.token}
         onClose={() => setPreviewDoc(null)}
         onOpenShare={(doc) => { setPreviewDoc(null); setShareDoc(doc); }}

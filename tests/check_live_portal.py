@@ -62,14 +62,14 @@ def main():
     original = request(PROXY, "/api/auth/login", credentials)
     sales_token = original["token"]
     sales = request(PROXY, "/api/modules/sales", token=sales_token)["documents"][0]["id"]
-    request(PROXY, f"/api/documents/{sales}", token=sales_token)
+    source = request(PROXY, f"/api/documents/{sales}", token=sales_token)["document"]
     payload = request(PROXY, f"/api/documents/{sales}/download", token=sales_token)
     state = wait_for(lambda item: any(event["event_type"] == "document_downloaded" for event in item["events"]))
     downloaded = next(event for event in state["events"] if event["event_type"] == "document_downloaded")
     assert downloaded["risk"] <= 35 and downloaded["severity"] == "Low" and not state["alerts"]
     assert downloaded["bytes_transferred"] == len(payload)
     assert state["active_sessions"] == 1
-    bundle = request(PROXY, "/api/modules/sales/bulk-export", {}, token=sales_token)
+    bundle = request(PROXY, "/api/modules/sales/bulk-export", {"document_ids": [sales]}, token=sales_token)
     assert len(bundle["content"].encode()) == bundle["bytes_transferred"]
     request(PROXY, f"/api/documents/{sales}/share", {"destination": "recipient@example.test"}, token=sales_token, expect=403)
     wait_for(lambda item: any(event["event_type"] == "external_transfer_attempt" for event in item["events"]))
@@ -78,7 +78,7 @@ def main():
     assert len(transfers) == 3
     assert sum(row["outbound"]["bytes"] for row in transfers) == len(payload) + bundle["bytes_transferred"]
     assert transfers[0]["outbound"] == {"result": "Blocked", "kind": "External share",
-        "destination": "recipient@example.test", "bytes": 0, "requested": len(payload)}
+        "destination": "recipient@example.test", "bytes": 0, "requested": source["bytes_transferred"]}
     print("Verified download and bulk-export payloads, preview exclusion and zero bytes sent on blocked share.")
     approval = os.environ.get("PORTAL_APPROVED_SHARE_REFS", "").split(",")[0].strip()
     if approval:
@@ -87,7 +87,7 @@ def main():
         wait_for(lambda item: any(event["event_type"] == "external_transfer_attempt" and event["status"] == "success"
                                   for event in item["events"]))
         permitted = request(FTO, "/api/live/overview?category=approved")["transfers"][0]
-        assert permitted["outbound"]["bytes"] == 0 and permitted["outbound"]["requested"] == len(payload)
+        assert permitted["outbound"]["bytes"] == 0 and permitted["outbound"]["requested"] == source["bytes_transferred"]
         assert permitted["metadata"]["approval_ref"] is True
         print("An approved share recorded permission only.")
     modules = request(PROXY, "/api/overview", token=sales_token)["modules"]

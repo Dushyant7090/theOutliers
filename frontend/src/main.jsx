@@ -1,3 +1,4 @@
+import { BranchTrust } from './Forensics';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -31,7 +32,7 @@ const datasetNames = {
   network_logs: 'Network traffic', email_logs: 'Email activity',
 };
 const times = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Kolkata' });
-const sections = { overview: 'Security overview', live: 'Live Access Monitor', investigations: 'Investigations',
+const sections = { overview: 'Security overview', branches: 'Branch Trust', live: 'Live Access Monitor', investigations: 'Investigations',
   email: 'Email Security', sources: 'Data Sources', archive: 'CSV investigations' };
 const levels = ['Critical', 'High', 'Medium', 'Low'];
 const currentSection = () => {
@@ -334,6 +335,7 @@ function App() {
   const navItems = [
     { key: 'overview', href: '#overview', label: 'Overview', icon: LayoutGrid, active: section === 'overview' },
     { key: 'live', href: '#live', label: 'Live Access Monitor', icon: Radio, active: isLive, badge: live.state?.counts.active ?? 0 },
+    { key: 'branches', href: '#branches', label: 'Branch Trust', icon: Shield, active: section === 'branches' },
     { key: 'investigations', href: '#investigations', label: 'Investigations', icon: GitFork, active: section === 'investigations' || section === 'archive', badge: incidentCount },
     { key: 'email', href: '#email', label: 'Email Security', icon: Mail, active: isEmail },
     { key: 'sources', href: '#sources', label: 'Data Sources', icon: Database, active: section === 'sources' },
@@ -381,6 +383,7 @@ function App() {
           <p className="feed-warning" role="status">Northstar has {feed.pending} events waiting for delivery.
             {feed.missed > 0 && ' ' + feed.missed + ' events missed since portal startup. Check the portal audit log.'}</p>}
         {section === 'overview' ? <SecurityOverview live={live} inspect={inspect} />
+          : section === 'branches' ? <BranchTrust />
           : section === 'investigations' ? <LiveInvestigations live={live} caseId={caseId} Workflow={Workflow} inspect={inspect} />
           : isEmail ? <EmailSecurity Workflow={Workflow} openRelated={openRelated} /> : isLive
           ? <LiveAccess live={live} focusedAlert={focusedAlert} /> : <>

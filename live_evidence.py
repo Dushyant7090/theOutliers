@@ -4,7 +4,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 import json
 from pathlib import Path
-import sqlite3
+import forensics
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
@@ -34,7 +34,7 @@ class LiveEvidence:
         self.temp = TemporaryDirectory() if path is None else None
         self.path = Path(path) if path else Path(self.temp.name) / "live.sqlite3"
         self.workflow = Investigations(self.path)
-        with closing(self.workflow.connect()) as db:
+        with closing(self.workflow.connect()) as db, db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS portal_events (
                     id TEXT PRIMARY KEY, observed REAL NOT NULL, employee TEXT NOT NULL, session TEXT NOT NULL,
@@ -46,6 +46,30 @@ class LiveEvidence:
                     id TEXT PRIMARY KEY, employee TEXT, session TEXT, payload TEXT, UNIQUE(employee, session));
             """)
 
+            forensics.initialize(db)
+
+    def context(self, event, stamp):
+        with closing(self.workflow.connect()) as db:
+            behavior, ids = forensics.baseline(db, event, stamp)
+            email = db.execute("""SELECT id FROM portal_events WHERE employee=? AND observed BETWEEN ? AND ?
+                AND json_extract(payload,'$.event_type')='phishing_targeted' ORDER BY observed DESC LIMIT 1""",
+                               (event["employee_id"], stamp.timestamp()-86400, stamp.timestamp())).fetchone()
+        return behavior, ids, email[0] if email else None
+
+    def indicators(self):
+        with closing(self.workflow.connect()) as db:
+            rows = db.execute("""SELECT payload FROM portal_events WHERE
+                json_extract(payload,'$.event_type') IN ('honeytoken_triggered','phishing_targeted')
+                ORDER BY observed DESC""")
+            tokens, phishing = {}, {}
+            for row in rows:
+                event = json.loads(row[0])
+                if event["event_type"] == "honeytoken_triggered":
+                    tokens.setdefault(event["metadata"]["canary_id"], event["employee_id"])
+                elif datetime.now(UTC).timestamp() - datetime.fromisoformat(event["observed_at"]).timestamp() <= 86400:
+                    phishing.setdefault(event["employee_id"], event)
+            return dict(honeytokens=tokens, phishing=list(phishing.values()))
+
     def get_event(self, event_id):
         with closing(self.workflow.connect()) as db:
             row = db.execute("SELECT payload FROM portal_events WHERE id=?", (event_id,)).fetchone()
@@ -54,7 +78,7 @@ class LiveEvidence:
     def append(self, item, stamp):
         flow = item["outbound"] or {}
         with closing(self.workflow.connect()) as db, db:
-            db.execute("INSERT INTO portal_events VALUES (?,?,?,?,?,?,?,?,?)",
+            forensics.append_event(db, item,
                        (item["event_id"], stamp.timestamp(), item["employee_id"], item["session_id"],
                         flow.get("kind"), flow.get("result"), flow.get("bytes", 0),
                         item["classification"].upper() in SENSITIVE, json.dumps(item)))
@@ -136,6 +160,24 @@ class LiveEvidence:
                 (session=? OR id IN ({placeholders}) OR json_extract(payload,'$.metadata.alert_id')=?)
                 ORDER BY observed, rowid""", (case["employee_id"], case["session_id"], *ids, case["id"]))
             timeline = [json.loads(row[0]) for row in rows]
+            if timeline and case["employee_id"] != "UNKNOWN":
+                anchor = datetime.fromisoformat(case["escalated_at"]).timestamp()
+                related = db.execute("""SELECT payload FROM portal_events WHERE employee=? AND observed BETWEEN ? AND ?
+                    AND (json_extract(payload,'$.event_type') LIKE 'branch_%'
+                     OR json_extract(payload,'$.event_type') IN ('rogue_branch_blocked','phishing_targeted','honeytoken_triggered')
+                     OR json_extract(payload,'$.event_type') LIKE 'vault_%'
+                     OR ?='email') ORDER BY observed,rowid""",
+                     (case["employee_id"], anchor-86400, anchor+86400, case.get("origin", "")))
+                merged = {e["event_id"]: e for e in timeline}
+                for row in related:
+                    event = json.loads(row[0])
+                    merged.setdefault(event["event_id"], dict(event, related_context=True))
+                timeline = sorted(merged.values(), key=lambda e: (e["observed_at"], e["sequence"]))
+                for event in timeline:
+                    if event["event_type"] == "phishing_targeted":
+                        report = db.execute("SELECT report FROM email_evidence WHERE event_id=?", (event["event_id"],)).fetchone()
+                        if report:
+                            event["email_evidence"] = json.loads(report[0])
         return dict(case, timeline=timeline, investigation=self.workflow.get(case["investigation_id"]),
                     outbound_bytes=sum((e["outbound"] or {}).get("bytes", 0) for e in timeline))
 

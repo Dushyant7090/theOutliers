@@ -1,6 +1,9 @@
 """Local portal telemetry triage and containment, isolated from benchmark scans."""
 
-from collections import defaultdict, deque
+from collections import OrderedDict, defaultdict, deque
+from contextlib import closing
+from branch_trust import register_branches
+from forensics import match_leak, verify_chain
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import csv
@@ -32,6 +35,7 @@ PRE_AUTH = {"auth_login_attempt", "auth_login_failed"}
 CONTROL_EVENTS = {"session_terminated_account_locked", "account_unlocked", "blocked_login_locked_account", "blocked_session_request"}
 ACTIVE = {"open", "escalated", "contained"}
 TECHNICAL_VECTORS = {
+    "rogue_branch_blocked": (50, "An unauthenticated branch request was rejected.", "T1557"),
     "forced_browsing_admin_endpoint": (100, "The portal denied access to an administrator-only endpoint.", "T1548"),
     "idor_object_access": (45, "The session requested a resource outside its authorized department or repository.", "T1530"),
     "path_traversal_attempt": (45, "The requested resource identifier failed the portal's path validation.", "T1083"),
@@ -45,6 +49,17 @@ TECHNICAL_VECTORS = {
     "brute_force_unknown_email": (100, "Northstar blocked repeated sign-in attempts for an email outside the employee directory.", "T1110"),
 }
 LOGIN_LOCK_ACTOR = "Northstar Sign-In Policy"
+
+
+def checkpoint(event):
+    kind = event["event_type"]
+    if kind == "phishing_targeted":
+        return "CP2"
+    if kind.startswith("branch_") or kind == "rogue_branch_blocked":
+        return "CP3"
+    if kind.startswith(("vault_", "document_", "honeytoken_")) or kind == "bulk_export":
+        return "CP4"
+    return "CP1"
 
 
 def now():
@@ -89,7 +104,7 @@ def employee_directory(paths):
     for path in paths:
         if path.is_file():
             with path.open(encoding="utf-8-sig", newline="") as stream:
-                for row in csv.DictReader(stream):
+                for row in json.load(stream) if path.suffix == ".json" else csv.DictReader(stream):
                     employees.setdefault(row["employee_id"], row)
     return employees
 
@@ -143,6 +158,54 @@ class LiveMonitor:
         self.pending = {}
         self.total = 0
         self.reset_at = None
+        self.email_results = OrderedDict()
+        self.restrictions = set()
+
+    def record_email(self, result, headers):
+        message = result["message"]
+        recipient = message["recipient"].casefold()
+        impersonated = (result["identity"].get("registered_address_for_name") or "").casefold()
+        suspicious = result["verdict"] != "Likely legitimate"
+        targets = []
+        for row in self.directory.values():
+            email = row["email"].casefold()
+            if not (suspicious and email == recipient or
+                    email == impersonated and email != result["identity"]["sender"]):
+                continue
+            identifier = str(uuid4())
+            event = dict(event_id=identifier, timestamp=now(), source="corporate_portal",
+                         employee_id=row["employee_id"], employee_name=row["display_name"], email=row["email"],
+                         department=row["department"], role=row["role"], session_id="email-" + identifier,
+                         event_type="phishing_targeted", action="analyze", resource="Email Security",
+                         resource_department=row["department"], classification="INTERNAL", status="observed",
+                         device_managed=False, ip_address="127.0.0.1", location="Portal service", bytes_transferred=0,
+                         external_destination=None, metadata=dict(analysis_id=result["id"], verdict=result["verdict"],
+                         nlp_score=result["nlp_score"], tags=["T1566"], device_posture="unknown"))
+            with self.lock:
+                self.ingest(event)
+                self.email_results[identifier] = dict(message=message, headers=headers, nlp_score=result["nlp_score"],
+                                                       verdict=result["verdict"], rules=result["rules"])
+                while len(self.email_results) > 20:
+                    self.email_results.popitem(last=False)
+            targets.append(dict(event_id=identifier, employee_id=row["employee_id"]))
+        return targets
+
+    def escalate_email(self, identifier):
+        event = self.journal.get_event(identifier)
+        if not event or event["event_type"] != "phishing_targeted":
+            raise ValueError("Email evidence not found.")
+        with closing(self.journal.workflow.connect()) as db, db:
+            if identifier in self.email_results:
+                db.execute("INSERT OR IGNORE INTO email_evidence VALUES (?,?)",
+                           (identifier, json.dumps(self.email_results[identifier])))
+            elif not db.execute("SELECT 1 FROM email_evidence WHERE event_id=?", (identifier,)).fetchone():
+                raise ValueError("Email content expired. Analyze the original message again.")
+        alert = {k: event[k] for k in ("employee_id", "employee_name", "department", "session_id", "severity", "risk")}
+        alert.update(id=identifier, origin="email", status="review", context=["Email Security"], containment="Review",
+                     terminated_sessions_count=0, created_at=now(), updated_at=now(),
+                     rules=[dict(id="phishing_targeted", hits=1, points=25, tags=["T1566"],
+                                 reason=event["metadata"]["verdict"], evidence_ids=[identifier])])
+        return self.journal.open_case(self.investigations, alert)
 
     def outside_hours(self, event, observed, profile):
         metadata = event["metadata"]
@@ -172,10 +235,11 @@ class LiveMonitor:
                 if kind == "brute_force_account_locked" and employee in self.locked:
                     state["alert"] = self.locked[employee]["alert_id"]
                     state["closed"] = True
+            behavior, evidence, targeted = self.journal.context(event, observed)
             was = state["risk"] if state else 0
             forced = False
             if state and not state["closed"]:
-                forced = self.triage(event, observed, state, was)
+                forced = self.triage(event, observed, state, was, behavior, evidence, targeted)
             risk = state["risk"] if state else 0
             if technical and (not state or state["closed"]):
                 risk = max(risk, technical[0])
@@ -183,21 +247,27 @@ class LiveMonitor:
                         severity="Critical" if forced or risk >= 80 else "High" if risk >= 45 else "Medium" if risk >= 36 else "Low",
                         technical_violation=({"vector": vector, "reason": technical[1], "tag": technical[2]} if technical else None))
             item["outbound"] = outbound(event)
+            item["checkpoint"] = checkpoint(event)
+            if state and any(code.startswith("insider_") for code in state["rules"]):
+                item["behavior"] = behavior
             self.journal.append(item, observed)
             self.events.append(item)
-            if (employee == "UNKNOWN" and technical and vector == "brute_force_unknown_email"
+            if (employee == "UNKNOWN" and technical and vector in {"brute_force_unknown_email", "rogue_branch_blocked"}
                     and event["session_id"] != "sess_unauthenticated"):
-                email = event["metadata"].get("attempted_email")
+                branch = vector == "rogue_branch_blocked"
+                email = "Unverified branch" if branch else event["metadata"].get("attempted_email")
                 if isinstance(email, str) and email:
-                    attempts = self.journal.unknown_failures(email, observed)
-                    rule = {"id": vector, "points": risk, "reason": technical[1], "tags": [technical[2]],
+                    attempts = [] if branch else self.journal.unknown_failures(email, observed)
+                    rule = {"id": vector, "points": risk, "reason": technical[1],
+                            "tags": ["T1557", "T1071"] if branch else [technical[2]],
                             "hits": 1, "evidence_ids": [e["event_id"] for e in attempts] + [event["event_id"]]}
                     # An attempted address is evidence, never an authenticated identity.
                     self.alerts[item["event_id"]] = {
                         "id": item["event_id"], "employee_id": employee, "employee_name": email,
                         "department": "Unknown", "session_id": event["session_id"], "status": "open",
-                        "containment": "Sign-in throttled", "terminated_sessions_count": 0, "created_at": now(),
-                        "severity": item["severity"], "risk": risk, "context": ["Unknown email"],
+                        "containment": "Connection blocked" if branch else "Sign-in throttled",
+                        "terminated_sessions_count": 0, "created_at": now(),
+                        "severity": item["severity"], "risk": risk, "context": ["Unknown branch" if branch else "Unknown email"],
                         "rules": [rule], "timeline": [*attempts, item], "updated_at": now(),
                     }
             if state:
@@ -217,7 +287,7 @@ class LiveMonitor:
                         self.executor.submit(self.automatic, employee, alert["id"])
             return self.total, False
 
-    def triage(self, event, observed, state, previous):
+    def triage(self, event, observed, state, previous, behavior, evidence, targeted):
         employee = event["employee_id"]
         kind, status = event["event_type"], event["status"]
         profile = self.directory.get(employee)
@@ -235,6 +305,27 @@ class LiveMonitor:
             rule["evidence_ids"] = list(dict.fromkeys((*rule["evidence_ids"], *associated, event["event_id"])))[-50:]
             state["risk"] = min(100, state["risk"] + points)
 
+        if kind == "phishing_targeted":
+            hit(kind, 25, "A suspicious email targeted this identity.", ["T1566"])
+            return False
+        if kind == "honeytoken_triggered":
+            preview = event["action"] == "preview"
+            points = 65 if preview else 95
+            code = "honeytoken_preview" if preview else "honeytoken_triggered"
+            hit(code, points, "Decoy file accessed: " + event["resource"], ["T1083" if preview else "T1530", "D3-DF"])
+            state["risk"] = max(previous, points)
+            return not preview
+        if targeted and kind not in PRE_AUTH:
+            hit("phishing_targeted", 25, "Suspicious email targeting this identity in the last 24 hours.",
+                ["T1566"], associated=[targeted])
+        if kind in {"rogue_branch_blocked", "branch_message_tampered", "vault_access_denied_acl"}:
+            reason, tags = {
+                "rogue_branch_blocked": ("Untrusted branch connection blocked.", ["T1557", "T1071"]),
+                "branch_message_tampered": ("Encrypted envelope failed authentication.", ["T1557"]),
+                "vault_access_denied_acl": ("A document access policy denied this operation.", ["T1530"]),
+            }[kind]
+            hit(kind, 50, reason, tags)
+            return False
         failures = self.failures[employee]
         while failures and observed - failures[0][0] > AUTH_FAILURE_WINDOW:
             failures.popleft()
@@ -260,8 +351,9 @@ class LiveMonitor:
             hit("auth_failures", 30, "A successful sign-in followed recent failed attempts for the same account.", ["T1110"],
                 associated=[event_id for _, event_id in failures])
             failures.clear()
-        # The burst itself must not turn the next normal download into a second signal.
-        collection_points = state["rules"].get("rapid_collection", {}).get("points", 0)
+        # Collection signals cannot supply the independent context for another collection hit.
+        collection_points = sum(rule["points"] for code, rule in state["rules"].items()
+                                if code == "rapid_collection" or code.startswith("insider_"))
         contextual = max(previous, state["risk"]) - collection_points >= 35
         sensitive = event["classification"].upper() in SENSITIVE
         target = event["resource_department"]
@@ -282,6 +374,18 @@ class LiveMonitor:
         if share:
             hit("external_share", 50, "An external transfer was attempted without recorded approval.", ["T1048"], repeat=True)
         flow = outbound(event)
+        if sensitive and status == "success" and kind in {"document_downloaded", "bulk_export", "document_viewed"}:
+            if flow and behavior["volume_bytes"] > 3 * behavior["baseline_bytes"]:
+                hit("insider_volume_spike", 35, "24-hour volume exceeded three times the rolling baseline.",
+                    ["T1530"], associated=evidence)
+            if flow and behavior["blind_files"] >= 2:
+                hit("insider_blind_harvesting", 30, "Two or more files exported without preview in this session.",
+                    ["T1005"], associated=evidence)
+            if behavior["distinct_files"] >= behavior["breadth_threshold"]:
+                hit("insider_behavioral_anomaly", 35, "Sensitive file breadth exceeded the typical 24-hour range.",
+                    ["T1083"], associated=evidence)
+            if any(code.startswith("insider_") for code in state["rules"]):
+                state["behavior"] = behavior
         if sensitive and flow and flow["bytes"] and "rapid_collection" not in state["rules"]:
             recent = self.journal.recent_sensitive(employee, observed)
             if len(recent) == 2:
@@ -306,7 +410,7 @@ class LiveMonitor:
                 "containment": "Monitoring", "terminated_sessions_count": 0, "created_at": now(),
             }
         severity = "Critical" if item["severity"] == "Critical" or alert.get("severity") == "Critical" else "High"
-        alert.update(risk=state["risk"], severity=severity, context=sorted(state["context"]),
+        alert.update(behavior=state.get("behavior"), risk=state["risk"], severity=severity, context=sorted(state["context"]),
                      rules=deepcopy(list(state["rules"].values())), timeline=list(state["timeline"]), updated_at=now())
         self.sync_case(alert)
         return alert
@@ -442,6 +546,7 @@ class LiveMonitor:
         with self.lock:
             alerts = sorted(self.alerts.values(), key=lambda item: (item["status"] in ACTIVE, item["updated_at"]), reverse=True)
             return deepcopy({
+                **self.journal.indicators(), "restrictions": sorted(self.restrictions),
                 "connected": connected, "active_sessions": sessions, "telemetry": telemetry,
                 "auto_contain_critical": self.auto_contain,
                 "events": list(reversed(self.events))[:200], "alerts": alerts, "investigations": [
@@ -470,8 +575,11 @@ def register_live(app, directory_paths, portal=None, database=None):
                 or request.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}
                 or (origin and origin.rstrip("/") != request.host_url.rstrip("/"))):
             return jsonify(error="Live containment is available only from the local FTO interface."), 403
+        if request.endpoint == "live_portal.verify_file":
+            request.max_content_length = 8 * 1024 * 1024
+            return
         if request.method in {"POST", "PUT"}:
-            request.max_content_length = 65_536
+            request.max_content_length = 2 * 1024 * 1024 if request.endpoint == "live_portal.ingest" else 65_536
             if not request.is_json:
                 return jsonify(error="Send a JSON object."), 415
         if request.endpoint in {"live_portal.ingest", "live_portal.reset"}:
@@ -500,6 +608,7 @@ def register_live(app, directory_paths, portal=None, database=None):
                 status = monitor.portal.call("status")
                 connected = isinstance(status.get("active_sessions"), list)
                 monitor.sync_login_locks(status.get("locked_accounts", []))
+                monitor.restrictions = set(status.get("restrictions", []))
         except PortalUnavailable:
             connected = False
         if not connected:
@@ -602,5 +711,53 @@ def register_live(app, directory_paths, portal=None, database=None):
     def reset():
         monitor.reset()
         return jsonify(reset=True)
+
+    register_branches(api, monitor, secret)
+    app.extensions["live_monitor"] = monitor
+
+    @api.get("/api/live/audit/verify")
+    def verify_audit():
+        with closing(monitor.journal.workflow.connect()) as db:
+            return jsonify(verify_chain(db))
+
+    @api.post("/api/live/leak-check")
+    def verify_file():
+        file = request.files.get("file")
+        if file is None:
+            raise ValueError("Upload a recovered text or CSV file.")
+        with closing(monitor.journal.workflow.connect()) as db:
+            return jsonify(match_leak(db, file.read().decode("utf-8-sig", errors="replace")))
+
+    @api.post("/api/live/restrict/<employee>")
+    def restrict(employee):
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or type(body.get("enabled")) is not bool:
+            raise ValueError("Choose a restriction state.")
+        with monitor.control_lock:
+            with monitor.lock:
+                alert = monitor.alerts.get(body.get("alert_id"))
+                release = not body["enabled"] and employee in monitor.restrictions
+                if (employee == "UNKNOWN" or (alert and alert["employee_id"] != employee) or
+                        (not release and (not alert or alert["severity"] != "High"
+                                          or alert["status"] not in {"open", "escalated"}))):
+                    raise ValueError("Select a High alert for an employee.")
+            result = monitor.portal.call("restrict", dict(employee_id=employee, alert_id=alert["id"] if alert else "",
+                                                          enabled=body["enabled"]))
+            if result.get("restricted") is not body["enabled"]:
+                raise PortalUnavailable("Restriction not confirmed.")
+            with monitor.lock:
+                if body["enabled"]:
+                    monitor.restrictions.add(employee)
+                else:
+                    monitor.restrictions.discard(employee)
+                if alert and employee not in monitor.locked:
+                    alert.update(containment="Read-only vault" if body["enabled"] else "Monitoring")
+                    monitor.sync_case(alert)
+        return jsonify(result)
+
+    @api.post("/api/live/email/<uuid:event_id>/escalate")
+    def email_case(event_id):
+        with monitor.lock:
+            return jsonify(monitor.escalate_email(str(event_id)))
 
     app.register_blueprint(api)

@@ -1,0 +1,118 @@
+[
+  {
+    "employee_id": "EMP-0010",
+    "display_name": "Ryan Munoz",
+    "email": "employee0010@fto.example",
+    "department": "Sales",
+    "role": "Sales Lead",
+    "primary_device_id": "3c8a881c-a1cd-4ad9-97d1-7aa7dff86ce9",
+    "work_start_local": "10:30",
+    "work_end_local": "18:30",
+    "clearance_level": "confidential",
+    "authorized_repositories": [
+      "shared",
+      "customers"
+    ],
+    "is_admin": false
+  },
+  {
+    "employee_id": "EMP-0007",
+    "display_name": "Abigail Shaffer",
+    "email": "employee0007@fto.example",
+    "department": "Finance",
+    "role": "Finance Lead",
+    "primary_device_id": "dab0ca46-a25d-4bb1-923d-d8dc67f36b5f",
+    "work_start_local": "09:00",
+    "work_end_local": "17:00",
+    "clearance_level": "confidential",
+    "authorized_repositories": [
+      "shared",
+      "finance"
+    ],
+    "is_admin": false
+  },
+  {
+    "employee_id": "EMP-0002",
+    "display_name": "Noah Rhodes",
+    "email": "employee0002@fto.example",
+    "department": "HR",
+    "role": "People Lead",
+    "primary_device_id": "3b62c795-5bd7-4282-8579-3494d11cc47b",
+    "work_start_local": "08:00",
+    "work_end_local": "16:00",
+    "clearance_level": "confidential",
+    "authorized_repositories": [
+      "shared",
+      "people"
+    ],
+    "is_admin": false
+  },
+  {
+    "employee_id": "EMP-0005",
+    "display_name": "Cristian Santos",
+    "email": "employee0005@fto.example",
+    "department": "Engineering",
+    "role": "Engineering Lead",
+    "primary_device_id": "974e2b00-1437-4064-a0ab-10b1023f4f73",
+    "work_start_local": "09:00",
+    "work_end_local": "17:00",
+    "clearance_level": "confidential",
+    "authorized_repositories": [
+      "shared",
+      "product"
+    ],
+    "is_admin": false
+  },
+  {
+    "employee_id": "EMP-0006",
+    "display_name": "Connie Lawrence",
+    "email": "employee0006@fto.example",
+    "department": "Engineering",
+    "role": "Engineer",
+    "primary_device_id": "bbf120df-3387-4179-aa9e-65fc69dc3d3c",
+    "work_start_local": "08:00",
+    "work_end_local": "16:00",
+    "clearance_level": "internal",
+    "authorized_repositories": [
+      "shared",
+      "product"
+    ],
+    "is_admin": false
+  },
+  {
+    "employee_id": "EMP-0001",
+    "display_name": "Allison Hill",
+    "email": "employee0001@fto.example",
+    "department": "IT",
+    "role": "Operations Lead",
+    "primary_device_id": "084f2523-0521-430a-b027-81813db1061b",
+    "work_start_local": "08:00",
+    "work_end_local": "16:00",
+    "clearance_level": "confidential",
+    "authorized_repositories": [
+      "shared",
+      "operations"
+    ],
+    "is_admin": false
+  },
+  {
+    "employee_id": "EMP-0003",
+    "display_name": "Angie Henderson",
+    "email": "employee0003@fto.example",
+    "department": "IT",
+    "role": "Administrator",
+    "primary_device_id": "d7119226-75c2-46d3-a0af-ad24815b8e14",
+    "work_start_local": "08:00",
+    "work_end_local": "16:00",
+    "clearance_level": "confidential",
+    "authorized_repositories": [
+      "shared",
+      "operations",
+      "customers",
+      "finance",
+      "people",
+      "product"
+    ],
+    "is_admin": true
+  }
+]

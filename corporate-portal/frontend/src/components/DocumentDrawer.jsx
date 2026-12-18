@@ -81,7 +81,7 @@ export function DocumentDrawer({ document, token, onClose, onOpenShare, onDownlo
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => onOpenShare(document)}
+              disabled={document.view_only} onClick={() => onOpenShare(document)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-100"
             >
               <Send className="h-3.5 w-3.5" />
@@ -89,7 +89,7 @@ export function DocumentDrawer({ document, token, onClose, onOpenShare, onDownlo
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || document.view_only}
               onClick={download}
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
             >

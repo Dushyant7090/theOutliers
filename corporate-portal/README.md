@@ -2,6 +2,14 @@
 
 Northstar runs locally on port 5175 (React) and port 8005 (Express). FTO runs on port 5000. Northstar sends its 21-field audit events to FTO and appends them to `backend/logs/telemetry.jsonl`. Employee and administrator credentials are provided at startup for the fictional identities in `backend/src/data.js`. Accounts without a configured password cannot sign in.
 
+## Branch and vault keys
+
+Use Node.js 24 and a current browser with Web Crypto support for X25519 and Ed25519. The FTO CA uses `data/detection/live.ca-key` next to the journal, or the same basename as `FTO_LIVE_DB`. Protect and back up both files together. Northstar stores encrypted documents, ACLs, download restrictions and branch envelopes in `backend/logs/vault/vault.sqlite3`. Set `PORTAL_VAULT_DIR` to move this directory. Set `PORTAL_VAULT_KEY` to a base64-encoded random 32-byte key before first use, or keep the generated `vault.key` with the database. Changing keys without migration makes old content unreadable. Document metadata remains searchable. Seed examples originate in source code.
+
+The browser pins the root public key on first use. The CA signs branch certificates and escrows the private branch keys, wrapping them to an authorized browser's ephemeral key. Each message uses ephemeral X25519, HKDF-SHA256, AES-256-GCM, a fresh 12-byte IV, authenticated routing metadata and an Ed25519 signature. Northstar stores encrypted envelopes, sizes, content hashes and routing metadata. The workspace displays the most recent 50 envelopes and accepts attachments up to 1 MiB. The FTO dashboard receives metadata only. This model trusts the CA, the portal's authorization decisions and the browser code. Anyone with the branch keys and archived envelopes could recover their content. Revocation cannot erase delivered copies.
+
+FTO service routes under `/api/branches` authenticate the method, path, timestamp, nonce and request digest using a shared HMAC key. A 60-second clock window and a persistent nonce cache guard against replay. Branch actions from the local dashboard use `/api/live/branches`. Northstar checks the registry on every send and also receives a signed revocation notice. Keep both applications on loopback.
+
 ## Local setup
 
 Install dependencies from the repository root.

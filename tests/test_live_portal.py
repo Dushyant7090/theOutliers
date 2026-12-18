@@ -1,4 +1,8 @@
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
+import hmac
+import json
+import time
 from threading import Event
 from uuid import uuid4
 
@@ -40,6 +44,31 @@ def event(kind="auth_login_success", session="one", anomalous=False, when=None, 
     }
 
 
+def test_office_insider_and_prior_previews():
+    for previewed in (False, True):
+        monitor = LiveMonitor({}, PortalDouble())
+        monitor.ingest(event())
+        ids = ["pipeline", "pricing", "customers"]
+        if previewed:
+            for file_id in ids:
+                preview = event("document_viewed")
+                preview["metadata"]["file_id"] = file_id
+                monitor.ingest(preview)
+        bulk = event("bulk_export", bytes_transferred=1200)
+        bulk["metadata"]["file_ids"] = ids
+        assert bulk["device_managed"] and bulk["ip_address"] == "10.24.8.14"
+        monitor.ingest(bulk)
+        state = monitor.snapshot(True)
+        assert state["events"][0]["risk"] == (35 if previewed else 65)
+        if previewed:
+            assert not state["alerts"]
+        else:
+            alert, = state["alerts"]
+            assert alert["severity"] == "High"
+            assert {r["id"] for r in alert["rules"]} == {"insider_blind_harvesting", "insider_behavioral_anomaly"}
+            assert alert["behavior"]["distinct_files"] == alert["behavior"]["blind_files"] == 3
+
+
 def test_legitimate_download_and_duplicate_events():
     monitor = LiveMonitor({}, PortalDouble())
     monitor.ingest(event())
@@ -65,6 +94,33 @@ def live_client(tmp_path, monkeypatch):
         return client
 
     return connect
+
+
+def test_signed_registry_rejects_stale_replayed_and_modified_requests(live_client):
+    client = live_client()
+    secret = client.environ_base["HTTP_X_FTO_CONTAINMENT_SECRET"].encode()
+    path = "/api/branches/verify"
+    assert client.get("/api/branches").status_code == 403
+    cert = client.get("/api/live/branches").get_json()["branches"][0]
+    for field in ("messages", "files", "verified"):
+        del cert[field]
+
+    def signed(certificate, seconds=0):
+        body = json.dumps({"certificate": certificate}).encode()
+        stamp, nonce = str(int((time.time() + seconds)*1000)), uuid4().hex
+        message = "\n".join(("POST", path, stamp, nonce, sha256(body).hexdigest())).encode()
+        return dict(data=body, content_type="application/json", headers={
+            "X-FTO-Time": stamp, "X-FTO-Nonce": nonce, "X-FTO-Signature": hmac.digest(secret, message, "sha256").hex()})
+
+    valid = signed(cert)
+    assert client.post(path, **valid).status_code == 200
+    assert client.post(path, **valid).status_code == 403
+    assert client.post(path, **signed(cert, -120)).status_code == 403
+    assert client.post(path, **signed(dict(cert, status="revoked"))).status_code == 403
+    assert client.post(path, **signed(dict(cert, branch_id="rogue"))).status_code == 403
+    assert client.post(path, **signed(dict(cert, expires_at="2001-01-01T00:00:00Z"))).status_code == 403
+    assert client.post(path, **signed(dict(cert, ca_signature="invalid"))).status_code == 403
+    assert live_client().post(path, **valid).status_code == 403
 
 
 def test_outbound_volume_and_time_buckets(live_client):

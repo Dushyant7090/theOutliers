@@ -77,11 +77,21 @@ def register(app, directory, workflow, related_lookup):
 
     def run(message, payload, raw=None):
         trained, reason = model()
-        result = analyze(message, configuration(), trained, settings)
+        config = configuration()
+        monitor = app.extensions.get("live_monitor")
+        if monitor:
+            for employee in monitor.directory.values():
+                config["employees"].setdefault(employee["display_name"], employee["email"])
+        result = analyze(message, config, trained, settings)
         if reason:
             result["model_notice"] = reason
         result.update(id=str(uuid4()), analyzed_at=datetime.now(UTC).isoformat(timespec="seconds"), message=message,
                       saved=payload.get("save") is True, related_activity=related(raw, message))
+        if monitor:
+            headers = payload.get("headers", "")
+            if raw:
+                headers = raw.replace(b"\r\n", b"\n").split(b"\n\n", 1)[0][:32000].decode("utf-8", "replace")
+            result["targets"] = monitor.record_email(result, headers)
         if result["saved"]:
             if payload.get("save_body") is True:
                 saved = result
@@ -95,6 +105,13 @@ def register(app, directory, workflow, related_lookup):
             with closing(database()) as connection, connection:
                 connection.execute("INSERT INTO history VALUES (?, ?)", (result["id"], json.dumps(saved)))
         return jsonify(result)
+
+    @api.before_request
+    def local_analysis():
+        if request.method == "POST" and (request.remote_addr not in {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+                or request.headers.get("Sec-Fetch-Site") in {"cross-site", "same-site"}
+                or request.origin and request.origin != request.host_url.rstrip("/")):
+            return jsonify(error="Email analysis requires the local FTO interface."), 403
 
     @api.after_request
     def private(response):

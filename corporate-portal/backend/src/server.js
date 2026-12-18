@@ -1,9 +1,12 @@
+import { installBranches, trustWebhook } from './branches.js';
+import { db, documents as DOCUMENTS, installVault, hasDocumentAccess, publicDoc, blocked as vaultBlocked,
+  canary, decrypt, mark, restricted } from './vault.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import cors from 'cors';
 import express from 'express';
-import { ANNOUNCEMENTS, DOCUMENTS, EMPLOYEES, MODULES, OVERVIEW_KPIS } from './data.js';
+import { ANNOUNCEMENTS, EMPLOYEES, MODULES, OVERVIEW_KPIS } from './data.js';
 import { containmentSecret, emitTelemetry, forwardingStatus, getRecentTelemetry, toFtoCompatibleCsv } from './telemetry.js';
 
 import {
@@ -28,6 +31,7 @@ app.use((req, res, next) => {
   next();
 });
 app.use(cors({ origin: (origin, callback) => callback(null, origins.has(origin)) }));
+app.use(['/api/vault/documents', '/api/branches/files', '/api/branches/messages'], express.json({ limit: '3mb' }));
 app.use(express.json({ limit: '32kb' }));
 
 // Fixture employee records define permissions. Credentials are provisioned separately.
@@ -128,6 +132,11 @@ function requireAuth(req, res, next) {
   if (!session || session.expires <= Date.now()) {
     if (session) removeSession(key, session.employee_id);
     else if (req.get('Authorization')) auditDenial(req, 'token_manipulation_or_replay');
+    if (req.method === 'POST' && /^\/branches\/(connect|messages|files)\/?$/i.test(req.path)) {
+      auditDenial(req, 'rogue_branch_blocked', { eventType: 'rogue_branch_blocked',
+        resource: '/branches', metadata: { tags: ['T1557','T1071'], session_id: 'denied-' + randomUUID() } });
+      return res.status(403).json({ error: 'Untrusted Branch' });
+    }
     return res.status(401).json({ error: 'Corporate session missing or expired.' });
   }
   const user = usersById.get(session.employee_id);
@@ -151,7 +160,8 @@ function requireAuth(req, res, next) {
 }
 
 function inspectRequest(req, res, next) {
-  const tampered = req.portalUser.is_admin ? [] : tamperedFields(req);
+  const tampered = req.portalUser.is_admin ? [] : tamperedFields(req).filter((field) =>
+    !(req.path === '/vault/documents' && req.method === 'POST' && field === 'department'));
   if (tampered.length) {
     auditDenial(req, 'mass_assignment_or_header_tampering', { metadata: { tampered_fields: tampered } });
     return res.status(403).json({ error: 'Unexpected identity or privilege fields.' });
@@ -224,22 +234,28 @@ function hasModuleAccess(user, mod) {
   return user.authorized_repositories.includes(mod.repository);
 }
 
-function hasDocumentAccess(user, doc) {
-  if (user.is_admin) return true;
-  const mod = MODULES[doc.module];
-  if (mod?.adminOnly && !user.is_admin) return false;
-  return user.department === doc.department && user.authorized_repositories.includes(doc.repository);
-}
-
 // Public liveness endpoint.
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', service: 'northstar-corporate-portal', port: PORT });
 });
 
 app.use('/api/internal/containment', requireContainmentSecret);
+app.post('/api/internal/containment/branch-trust', trustWebhook);
+app.post('/api/internal/containment/restrict', (req, res) => {
+  const { employee_id, alert_id, enabled } = req.body || {};
+  const user = usersById.get(employee_id);
+  if (!user || typeof enabled !== 'boolean' || typeof alert_id !== 'string') return res.sendStatus(400);
+  const reference = enabled ? alert_id : db.prepare('SELECT alert FROM restrictions WHERE employee=?').get(employee_id)?.alert;
+  if (enabled) db.prepare('INSERT OR REPLACE INTO restrictions VALUES(?,?)').run(employee_id, alert_id);
+  else db.prepare('DELETE FROM restrictions WHERE employee=?').run(employee_id);
+  emitTelemetry({ user, action: enabled ? 'restrict' : 'release', event_type: 'vault_restriction_changed',
+    status: enabled ? 'contained' : 'restored', resource: '/security/containment', metadata: { alert_id: reference } });
+  res.json({ restricted: enabled });
+});
 app.get('/api/internal/containment/status', (_req, res) => {
   res.json({
     telemetry: forwardingStatus(),
+    restrictions: db.prepare('SELECT employee FROM restrictions').all().map((row) => row.employee),
     active_sessions: Array.from(sessions.values()).filter((session) => session.expires > Date.now())
       .map(({ session_id, employee_id }) => ({ session_id, employee_id })),
     locked_accounts: [...lockedAccounts.values()],
@@ -440,10 +456,12 @@ app.use('/api', (req, res, next) => {
 app.use('/api', requireAuth, (req, res, next) =>
   checkLimit(req, res, next, limitApi, req.portalUser.employee_id), inspectRequest);
 app.use(['/api/admin', '/api/iam', '/api/users', '/api/telemetry'], requireAdmin);
+installVault(app);
+installBranches(app, db, (req) => sessions.get(bearer(req)) === req.portalSession && req.portalSession.expires > Date.now());
 app.get('/api/auth/session', (req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json({
-    active: true,
+    active: true, restricted: restricted(req.portalUser.employee_id),
     employee_id: req.portalUser.employee_id,
     session_id: req.portalSession.session_id,
     user: sanitizeUser(req.portalUser),
@@ -483,7 +501,7 @@ app.get('/api/overview', (req, res) => {
     classification: 'INTERNAL',
     status: 'success',
   });
-  const accessibleDocs = DOCUMENTS.filter((d) => hasDocumentAccess(req.portalUser, d)).map(({ content, ...meta }) => meta);
+  const accessibleDocs = DOCUMENTS.filter((d) => hasDocumentAccess(req.portalUser, d)).map((doc) => publicDoc(req.portalUser, doc));
   res.json({
     kpis: OVERVIEW_KPIS,
     announcements: ANNOUNCEMENTS,
@@ -539,7 +557,7 @@ app.get('/api/modules/:moduleId', (req, res) => {
     status: 'success',
   });
 
-  const docs = DOCUMENTS.filter((d) => d.module === mod.id && hasDocumentAccess(req.portalUser, d)).map(({ content, ...meta }) => meta);
+  const docs = DOCUMENTS.filter((d) => d.module === mod.id && hasDocumentAccess(req.portalUser, d)).map((doc) => publicDoc(req.portalUser, doc));
   const directory = mod.id === 'hr'
     ? Array.from(users.values()).map(sanitizeUser)
     : undefined;
@@ -547,7 +565,12 @@ app.get('/api/modules/:moduleId', (req, res) => {
 });
 
 // Measure the downloadable file, excluding JSON framing, previews and aborted responses.
-function recordFileResponse(req, res, content, details) {
+function recordFileResponse(req, res, content, details, doc) {
+  if (doc) {
+    const marked = mark(content, doc);
+    content = marked.content;
+    Object.assign(details.metadata, marked.evidence);
+  }
   if (req.method === 'HEAD') return;
   res.once('finish', () => {
     if (res.statusCode !== 200) return;
@@ -556,6 +579,7 @@ function recordFileResponse(req, res, content, details) {
       status: 'success', bytes_transferred: Buffer.byteLength(content, 'utf8'),
     });
   });
+  return content;
 }
 
 // Document preview, download, bulk export, and external share
@@ -563,15 +587,7 @@ app.get('/api/documents/:docId', (req, res) => {
   const doc = DOCUMENTS.find((d) => d.id === req.params.docId);
   if (!doc) return res.status(404).json({ error: 'Document not found.' });
 
-  if (!hasDocumentAccess(req.portalUser, doc)) {
-    auditDenial(req, 'idor_object_access', {
-      eventType: 'unauthorized_access_attempt', resource: doc.resource,
-      department: doc.department, classification: doc.classification,
-      metadata: { requested_resource_id: doc.id, target_department: doc.department,
-        user_department: req.portalUser.department },
-    });
-    return res.status(403).json({ error: 'Access restricted to authorized department members.' });
-  }
+  if (vaultBlocked(req, res, doc, 'preview')) return;
 
   emitTelemetry({
     user: req.portalUser,
@@ -582,42 +598,36 @@ app.get('/api/documents/:docId', (req, res) => {
     resource_department: doc.department,
     classification: doc.classification,
     status: 'success',
-    bytes_transferred: Buffer.byteLength(doc.content, 'utf8'),
+    bytes_transferred: doc.bytes_transferred,
     metadata: { file_id: doc.file_id, title: doc.title },
   });
-  res.json({ document: doc });
+  canary(req, doc, 'preview');
+  res.json({ document: { ...publicDoc(req.portalUser, doc), content: decrypt(req.portalUser, doc, 'preview') } });
 });
 
 app.get('/api/documents/:docId/download', (req, res) => {
   const doc = DOCUMENTS.find((d) => d.id === req.params.docId);
   if (!doc) return res.status(404).json({ error: 'Document not found.' });
 
-  if (!hasDocumentAccess(req.portalUser, doc)) {
-    auditDenial(req, 'idor_object_access', {
-      eventType: 'unauthorized_access_attempt', resource: doc.resource,
-      department: doc.department, classification: doc.classification,
-      metadata: { requested_resource_id: doc.id, target_department: doc.department,
-        user_department: req.portalUser.department },
-    });
-    return res.status(403).json({ error: 'Access restricted to authorized department members.' });
-  }
+  if (vaultBlocked(req, res, doc, 'download')) return;
 
-  recordFileResponse(req, res, doc.content, {
+  canary(req, doc, 'download');
+  const content = recordFileResponse(req, res, decrypt(req.portalUser, doc, 'download'), {
     event_type: 'document_downloaded',
     action: 'download',
     resource: doc.resource,
     resource_department: doc.department,
     classification: doc.classification,
     metadata: { file_id: doc.file_id, filename: doc.filename },
-  });
+  }, doc);
 
   res.setHeader('Content-Type', `${doc.mime}; charset=utf-8`);
   res.setHeader('Content-Disposition', `attachment; filename="${doc.filename}"`);
-  res.send(doc.content);
+  res.send(content);
 });
 
 app.post('/api/modules/:moduleId/bulk-export', (req, res) => {
-  if (!onlyFields(req.body, [])) return res.status(400).json({ error: 'Invalid export fields.' });
+  if (!onlyFields(req.body, ['document_ids'])) return res.status(400).json({ error: 'Invalid export fields.' });
   const mod = Object.hasOwn(MODULES, req.params.moduleId) && MODULES[req.params.moduleId];
   if (!mod) return res.status(404).json({ error: 'Module not found.' });
 
@@ -637,8 +647,20 @@ app.post('/api/modules/:moduleId/bulk-export', (req, res) => {
     return res.status(403).json({ error: 'Bulk export denied: unauthorized department.' });
   }
 
-  const docs = DOCUMENTS.filter((d) => d.module === mod.id && hasDocumentAccess(req.portalUser, d));
-  const bundle = docs.map((d) => `=== ${d.filename} (${d.classification}) ===\n${d.content}`).join('\n\n');
+  const selection = req.body?.document_ids;
+  const available = DOCUMENTS.filter((d) => d.module === mod.id);
+  if (selection !== undefined && (!Array.isArray(selection) || !selection.length ||
+      selection.some((id) => !available.some((d) => d.id === id)))) return res.sendStatus(400);
+  const docs = available.filter((d) => selection ? selection.includes(d.id) : hasDocumentAccess(req.portalUser, d));
+  if (!docs.length) return res.status(403).json({ error: 'No exportable documents.' });
+  for (const doc of docs) if (vaultBlocked(req, res, doc, 'bulk_export')) return;
+  const marks = [];
+  const bundle = docs.map((doc) => {
+    canary(req, doc, 'bulk_export');
+    const marked = mark(decrypt(req.portalUser, doc, 'bulk_export'), doc);
+    if (marked.evidence) marks.push(marked.evidence);
+    return '=== ' + doc.filename + ' (' + doc.classification + ') ===\n' + marked.content;
+  }).join('\n\n');
 
   const filename = `${mod.id}-bulk-export.txt`;
   recordFileResponse(req, res, bundle, {
@@ -647,7 +669,7 @@ app.post('/api/modules/:moduleId/bulk-export', (req, res) => {
     resource: `/${mod.id}/${filename}`,
     resource_department: mod.department,
     classification: mod.classification,
-    metadata: { filename, file_count: docs.length, file_ids: docs.map((d) => d.file_id), filenames: docs.map((d) => d.filename) },
+    metadata: { filename, watermarks: marks, file_count: docs.length, file_ids: docs.map((d) => d.file_id), filenames: docs.map((d) => d.filename) },
   });
 
   res.json({
@@ -661,15 +683,7 @@ app.post('/api/modules/:moduleId/bulk-export', (req, res) => {
 app.post('/api/documents/:docId/share', (req, res) => {
   const doc = DOCUMENTS.find((d) => d.id === req.params.docId);
   if (!doc) return res.status(404).json({ error: 'Document not found.' });
-  if (!hasDocumentAccess(req.portalUser, doc)) {
-    auditDenial(req, 'idor_object_access', {
-      eventType: 'unauthorized_access_attempt', resource: doc.resource,
-      department: doc.department, classification: doc.classification,
-      metadata: { requested_resource_id: doc.id, target_department: doc.department,
-        user_department: req.portalUser.department },
-    });
-    return res.status(403).json({ error: 'Access restricted to authorized department members.' });
-  }
+  if (vaultBlocked(req, res, doc, 'external_share')) return;
 
   if (!onlyFields(req.body, ['destination', 'justification', 'approval_ref']) ||
       Object.values(req.body || {}).some((value) => typeof value !== 'string' || value.length > 1024)) {
@@ -684,6 +698,7 @@ app.post('/api/documents/:docId/share', (req, res) => {
 
   const domain = destination.split('@')[1] || '';
   const isInternal = domain === 'fto.example' || domain.endsWith('.fto.example');
+  if (!isInternal) canary(req, doc, 'external_share');
   const approved = approvedShareRefs.has(approvalRef);
   const blocked = !isInternal && !approved;
 
@@ -754,11 +769,12 @@ app.get('/api/telemetry/events', (req, res) => {
   const requested = Number(req.query.limit || 80);
   if (!Number.isInteger(requested) || requested < 1) return res.status(400).json({ error: 'Invalid event limit.' });
   const limit = Math.min(200, requested);
-  const all = getRecentTelemetry(limit);
+  const all = getRecentTelemetry(limit).filter((e) => e.event_type !== 'honeytoken_triggered');
   res.json({ events: all });
 });
 
 app.get('/api/telemetry/export', (req, res) => {
+  if (restricted(req.portalUser.employee_id)) return res.status(403).json({ error: 'Restricted — Containment Policy' });
   const csv = toFtoCompatibleCsv();
   recordFileResponse(req, res, csv, { event_type: 'telemetry_exported',
     metadata: { filename: 'corporate-portal-telemetry.csv' },

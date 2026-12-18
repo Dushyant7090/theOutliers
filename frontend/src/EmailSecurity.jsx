@@ -1,3 +1,4 @@
+import { liveRequest } from './LiveAccess';
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Mail, ScanLine, ShieldCheck, Trash2, Upload } from 'lucide-react';
 
@@ -69,6 +70,12 @@ function Result({ result, Workflow, openRelated }) {
   const message = result.message;
   const related = result.related_activity;
   const route = '/api/email/analysis/' + result.id;
+  async function escalate(target) {
+    try {
+      const entry = await liveRequest('email/' + target.event_id + '/escalate', {});
+      location.hash = 'investigations/' + entry.investigation_id;
+    } catch (err) { setError(err.message); }
+  }
   async function openCase() {
     try { setCaseRecord(await api('/analysis/' + result.id + '/investigation')); }
     catch (failure) { setError(failure.message); }
@@ -124,6 +131,11 @@ function Result({ result, Workflow, openRelated }) {
       <pre className="raw-evidence">{JSON.stringify({ message, indicators: result.rules }, null, 2)}</pre>
     </details>
 
+    {result.targets?.map((target) => <div className="email-actions" key={target.event_id}>
+      <strong>{target.employee_id} · +25 contextual risk</strong>
+      <button className="run-button" onClick={() => escalate(target)}>Escalate to Investigation</button>
+      <small>Escalation saves message content and headers in the case.</small>
+    </div>)}
     {result.saved && <div className="email-actions">
       {result.severity !== 'Low' && <button className="run-button" onClick={openCase}>Open email investigation</button>}
       <a className="report-link" href={route + '/report'}>Download report</a>

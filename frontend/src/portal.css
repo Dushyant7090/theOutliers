@@ -87,3 +87,21 @@
 @media (prefers-reduced-motion: no-preference) {
   .volume-bars button span { transition: height .28s ease; }
 }
+
+.trust-grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr)); }
+.trust-grid code, .live-page details code { display:block; overflow-wrap:anywhere; font-size:12px; padding:10px 0; }
+.trust-grid small, .behavior small, .leak-checker p, .live-controls small { font-size:12px; color:var(--muted); margin-top:6px; }
+.trust-grid button, .live-case details { margin-top:12px; }
+.live-case details.event-line { margin-top:0; }
+.source-tag { border-radius:6px; background:#e8eef7; padding:4px 7px; font-size:11px; }
+.source-tag.CP2 { background:#fff2d9; }
+.source-tag.CP3 { background:#e9e4fa; }
+.source-tag.CP4 { background:#dcf5ec; }
+.event-line summary .source-tag { color:#283857; }
+.leak-checker .panel-heading { flex-wrap:wrap; }
+.leak-checker label { position:relative; display:flex; align-items:center; gap:8px; border:1px dashed #8797ac;
+  border-radius:10px; padding:12px; font-size:13px; cursor:pointer; }
+.leak-checker label:focus-within { outline:2px solid; }
+.leak-checker input { opacity:0; position:absolute; inset:0; width:100%; cursor:pointer; }
+.leak-checker article { justify-content:space-between; padding-block:10px; border-top:1px solid var(--edge); font-size:13px; }
+.live-case select { max-width:100%; }

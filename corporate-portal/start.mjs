@@ -14,7 +14,7 @@ if (!process.env.CONTAINMENT_SHARED_SECRET && existsSync(shared)) {
 }
 if (existsSync(environment)) process.loadEnvFile(environment);
 const { CONTAINMENT_SHARED_SECRET, PORTAL_ACCOUNT_PASSWORDS, PORTAL_APPROVED_SHARE_REFS,
-  PORTAL_SESSION_SECRET, ...uiEnv } = process.env;
+  PORTAL_SESSION_SECRET, PORTAL_VAULT_KEY, ...uiEnv } = process.env;
 const apiPort = process.env.PORTAL_API_PORT || '8005';
 const uiPort = process.env.PORTAL_UI_PORT || '5175';
 

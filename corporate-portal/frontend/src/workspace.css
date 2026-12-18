@@ -1,0 +1,18 @@
+.north-panel { padding:22px; background:white; border:1px solid #dfe5ed; border-radius:18px; font-size:13px; color:#24334b; display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+.north-panel h2,.north-panel button,.north-row { display:flex; align-items:center; gap:9px; flex-wrap:wrap; }
+.north-panel h2 { font-size:16px; font-weight:650; }
+.north-row { justify-content:space-between; }
+.north-panel input:not([type=checkbox]),.north-panel select,.north-panel textarea,.north-panel button { padding:9px 12px; border:1px solid #dfe5ed; border-radius:10px; max-width:100%; }
+.north-panel button { cursor:pointer; background:#f5f7fa; font-weight:550; }
+.north-panel button:hover { background:#e6efff; }
+.north-panel button:disabled { opacity:.5; }
+.north-panel form button { color:white; background:#16243a; }
+.north-panel form button:hover { background:#294469; }
+.north-panel small { display:block; color:#526780; }
+.north-panel article { border-top:1px solid #e5eaf1; padding:12px 0 0; overflow-wrap:anywhere; }
+.north-panel pre { background:#f6f8fb; padding:14px; max-height:190px; overflow:auto; font-size:11px; white-space:pre-wrap; word-break:break-all; }
+.north-panel summary { cursor:pointer; font-size:12px; color:#355a99; }
+.north-chat { max-height:48vh; min-height:160px; overflow:auto; }
+.north-chat article { display:grid; gap:8px; padding-block:14px; }
+.north-panel [role=alert] { color:#a52b3d; }
+.north-form { display:grid; gap:10px; }

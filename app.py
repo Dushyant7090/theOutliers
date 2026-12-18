@@ -184,6 +184,7 @@ def create_app(data_dir: Path | None = None, model_dir: Path | None = None, emai
                 "event_id": event.id, "basis": "A configured activity observation references these exact email bytes and this evidence event."}
 
     register_email(app, email_dir or Path(os.environ.get("FTO_EMAIL_DIR", default / "email")), workflow, related_lookup)
-    register_live(app, [default / "raw" / "employees.csv", default / "sample" / "raw" / "employees.csv"],
+    register_live(app, [PROJECT / "corporate-portal" / "backend" / "src" / "employees.json",
+                        default / "raw" / "employees.csv", default / "sample" / "raw" / "employees.csv"],
                   database=os.environ.get("FTO_LIVE_DB") or model_dir / "live.sqlite3")
     return app

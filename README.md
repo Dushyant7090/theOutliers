@@ -1,6 +1,32 @@
-# FTO · Finding the outlie
+# FTO · Finding the Outlier
 
-FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard opens on the Northstar portal feed. Synthetic CSV analysis and email checks run separately. The generator and detector also run from Python without starting Flask.
+FTO generates synthetic corporate activity, detects potential data leaks in raw logs, and connects each detection to its supporting events. The Flask and React dashboard opens on the Northstar portal feed. Live investigations combine sign-ins, email analysis, branch communications and vault activity. The synthetic CSV detector runs independently.
+
+### Branch trust and controlled vault
+
+Use Node.js 24, a current Chrome browser and the [local setup instructions](corporate-portal/README.md#local-setup). Provision credentials for the employees you intend to use. The portal and FTO share the fictional directory in `corporate-portal/backend/src/employees.json`. FTO also reads the CSV directory for additional employees. These controls assume a single trusted workstation.
+
+1. Open [Branch Trust](http://127.0.0.1:5000/#branches) to inspect certificates, fingerprints and counts. Sales and HR belong to Scranton HQ, Engineering to Stamford, Finance to Nashua and IT to Utica. Sign in to [Northstar](http://127.0.0.1:5175) from two separate browser profiles, for example Sales EMP-0010 and Engineering EMP-0005. In **Branch Comms**, select the other branch in each window. Send a message or file and expand **Inspect Encrypted Envelope**. The receiving branch can open the content. Revoking either certificate prevents further sends and inbox access between those branches.
+2. Open **Corporate Vault** as a department lead or administrator to store a UTF-8 text or CSV file up to 1 MiB. In **Admin & IAM Console → Vault Access Control**, choose the document and set a user override or add permitted departments. Deny takes precedence, followed by view-only, explicit grants, then ordinary department and repository access. The portal enforces these checks on preview, download, bulk export and share requests.
+3. In [Live Access Monitor](http://127.0.0.1:5000/#live), inspect **Behavioral Baseline Deviation**. Streaming UEBA compares the trailing 24 hours against up to 30 previous days of employee and peer history with two days of department priors. Volume over three times the baseline adds 35, two distinct sensitive files exported without preview in the session add 30, and unusually broad access adds 35. At High risk (45–79), **Restrict Downloads** puts the account in read-only mode across sessions until released. Critical risk (80 or above) normally locks the account and terminates its sessions.
+4. A Sales or Engineering decoy preview scores 65. Download, bulk export or external share of a decoy scores 95 and triggers automatic containment when enabled. Full department exports include accessible decoys. View the latest triggering employee in **Active Honeytokens**.
+5. In [Email Security](http://127.0.0.1:5000/#email), analyze a suspicious message addressed to an employee. A match adds 25 contextual points for 24 hours, applied once per session on subsequent activity. **Escalate to Investigation** preserves the message, parsed headers and NLP score. Unescalated reports are kept in a 20-entry memory buffer unless separately saved. [Investigations](http://127.0.0.1:5000/#investigations) and [Overview](http://127.0.0.1:5000/#overview) show source labels and distinguish related context within 24 hours of escalation from the primary evidence.
+6. In **Investigations → Verify Leaked File**, drop a recovered file and open its matching case. Sensitive downloads use a random invisible mark in up to eight data lines, skipping CSV headers. The mark changes the underlying text and may affect strict field comparisons. The checker requires a surviving mark and a matching row for an exact download match. At least two matching row fingerprints can suggest candidates when marks are stripped. This identifies a download session, and further evidence is needed to attribute a disclosure to a person.
+7. Select **Verify Audit Integrity** in the live monitor. The first startup migrates previous portal events in row order. The verifier checks each event, indexed fields and chain head. The head lives in the same SQLite database, so an attacker able to rewrite the entire database could also replace it. The chain covers portal events, excluding mutable case notes and auxiliary tables.
+
+### Verification
+
+Build the dashboard first. Stop local services on ports 5000, 5175 and 8005 before running the integration scripts one at a time. Each script starts isolated services with temporary passwords, a separate journal and a disposable vault. The legacy check expects the default CSV dataset and the existing email model and evaluation data.
+
+```powershell
+python -m pytest -q
+python tests/check_checkpoints.py
+python tests/check_checkpoints.py --legacy
+python -m pip install playwright
+python tests/check_workspace.py
+```
+
+The last two commands are optional browser verification with installed Chrome. The office-network and managed-device checks use synthetic telemetry in pytest. HTTP checks run over loopback, with the test directory configured for business hours throughout the run.
 
 ### Security overview and live investigations
 

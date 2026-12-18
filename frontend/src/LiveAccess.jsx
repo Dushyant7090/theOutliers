@@ -1,3 +1,6 @@
+import { liveRequest, useLiveData } from './liveApi';
+export { liveRequest, useLiveData };
+import { Source, Audit, Targeted, Canaries, LeakChecker } from './Forensics';
 import { useEffect, useRef, useState } from 'react';
 import { Activity, LockKeyhole, Radio, ShieldAlert, Unlock } from 'lucide-react';
 
@@ -8,36 +11,6 @@ export const localTime = new Intl.DateTimeFormat('en-IN', {
 });
 const human = (value) => value.replaceAll('_', ' ');
 const actionStates = new Set(['blocked', 'contained', 'restored']);
-
-export async function liveRequest(path, body, signal) {
-  const response = await fetch('/api/live/' + path, {
-    signal, ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'The live service did not complete the request.');
-  return result;
-}
-
-export function useLiveData(path) {
-  const [result, setResult] = useState({});
-  useEffect(() => {
-    if (!path) return;
-    const abort = new AbortController();
-    let timer;
-    async function refresh() {
-      try {
-        const data = await liveRequest(path, undefined, abort.signal);
-        if (!abort.signal.aborted) setResult({ path, data });
-      } catch (error) {
-        if (!abort.signal.aborted) setResult((old) => ({ path, error: error.message, data: old.path === path ? old.data : null }));
-      }
-      if (!abort.signal.aborted) timer = setTimeout(refresh, 2000);
-    }
-    refresh();
-    return () => { abort.abort(); clearTimeout(timer); };
-  }, [path]);
-  return result.path === path ? result : {};
-}
 
 export function useLivePortal() {
   const [state, setState] = useState(null);
@@ -109,6 +82,15 @@ function Evidence({ alert, inCase = false }) {
       {tags.map((tag) => <span key={tag}>{tag}</span>)}
       {alert.context.map((context) => <span key={context}>{context}</span>)}
     </div>
+    {alert.behavior && <div className="behavior"><h3>Behavioral Baseline Deviation</h3>
+      <small>Streaming UEBA · 24 hours · Isolation Forest runs on offline CSVs</small>
+      <dl className="case-facts">
+        <div><dt>Transferred / baseline</dt><dd>{bytes(alert.behavior.volume_bytes)} / {bytes(alert.behavior.baseline_bytes)}</dd></div>
+        <div><dt>Employee / peers</dt><dd>{bytes(alert.behavior.employee_bytes)} / {bytes(alert.behavior.peer_bytes)}</dd></div>
+        <div><dt>Distinct files / threshold</dt><dd>{alert.behavior.distinct_files} / {alert.behavior.breadth_threshold}</dd></div>
+        <div><dt>Without preview this session</dt><dd>{alert.behavior.blind_files}</dd></div>
+      </dl>
+    </div>}
     {!!alert.rules.length && <h3>Why it was flagged</h3>}
     <ul>{alert.rules.map((rule) => <li key={rule.id}>{rule.reason} <small>+{rule.points} per hit
       {rule.hits > 1 ? ' · ' + rule.hits + ' hits' : ''}</small>
@@ -120,7 +102,7 @@ function Evidence({ alert, inCase = false }) {
   </>;
 }
 
-function CaseTimeline({ detail }) {
+export function CaseTimeline({ detail }) {
   const [mode, setMode] = useState('All');
   const evidenceIds = new Set(detail.rules.flatMap((rule) => rule.evidence_ids));
   const rows = detail.timeline.filter((event) => mode === 'All' || (mode === 'Transfers'
@@ -132,10 +114,12 @@ function CaseTimeline({ detail }) {
     </div>
     {!rows.length && <p className="placeholder">No matching events.</p>}
     {rows.map((event) => <details key={event.event_id} className={'event-line' + (evidenceIds.has(event.event_id) ? ' hit' : '')}>
-      <summary><span>{localTime.format(new Date(event.observed_at))}</span>
+      <summary><Source event={event} /> <span>{localTime.format(new Date(event.observed_at))}</span>
         <strong>{human(event.event_type)} · {event.status}</strong>
         <small>{event.resource} · {event.ip_address}{event.outbound && ' · ' + bytes(event.outbound.bytes) + ' sent'}
           {event.external_destination && ' → ' + event.external_destination}</small></summary>
+      {event.email_evidence && <pre className="raw-evidence">{JSON.stringify(event.email_evidence, null, 2)}</pre>}
+      {event.related_context && <small>Related employee activity within 24 hours of escalation</small>}
       <dl className="case-facts">
         <div><dt>Event ID</dt><dd>{event.event_id}</dd></div>
         <div><dt>Session</dt><dd>{event.session_id}</dd></div>
@@ -144,6 +128,8 @@ function CaseTimeline({ detail }) {
         <div><dt>Client</dt><dd>{event.metadata.user_agent || 'Unavailable'}</dd></div>
         {event.outbound && <div><dt>Destination</dt><dd>{event.outbound.destination} · {event.outbound.result}</dd></div>}
         {event.metadata.policy_decision && <div><dt>Share policy</dt><dd>{event.metadata.policy_decision} · {bytes(event.outbound?.requested)} requested</dd></div>}
+        {event.metadata.sender_branch && <div><dt>Encrypted route</dt><dd>{event.metadata.sender_branch} → {event.metadata.recipient_branch} · {bytes(event.metadata.encrypted_size_bytes)}</dd></div>}
+        {event.metadata.watermark_id && <div><dt>Watermark</dt><dd>{event.metadata.watermark_id}</dd></div>}
         {event.technical_violation && <div><dt>Policy</dt><dd>{event.technical_violation.reason}</dd></div>}
       </dl>
     </details>)}
@@ -161,7 +147,7 @@ export function LiveInvestigations({ live, caseId, Workflow, inspect }) {
   const { data: detail, error } = useLiveData(path);
   const addresses = [...new Set(detail?.timeline.filter((e) => e.metadata.user_agent || e.location !== 'Portal service').map((e) => e.ip_address))];
   const current = live.state?.alerts.find((alert) => alert.id === detail?.id);
-  return <div className="portal-cases">
+  return <div className="live-page"><LeakChecker /><div className="portal-cases">
     <section className="panel portal-list">
       <div className="panel-heading"><h2>Portal cases</h2><span className="count-pill">{filtered.length}</span></div>
       <input type="search" aria-label="Find a case" placeholder="Employee, case or session" value={search}
@@ -197,7 +183,7 @@ export function LiveInvestigations({ live, caseId, Workflow, inspect }) {
         <Workflow key={selected} detail={detail} endpoint={'/api/live/' + path} />
       </>}
     </section>
-  </div>;
+  </div></div>;
 }
 
 export default function LiveAccess({ live, focusedAlert }) {
@@ -231,6 +217,7 @@ export default function LiveAccess({ live, focusedAlert }) {
     <div className="live-controls">
       <p role="status"><span className={'live-dot' + (state?.connected && !offline ? ' connected' : '')} />
         {state?.connected && !offline ? 'Connected to Northstar Enterprise' : 'Northstar Enterprise disconnected'}</p>
+      <Audit />
       <label className="live-switch"><input type="checkbox" checked={state?.auto_contain_critical ?? true}
         disabled={!state || Boolean(busy)}
         onChange={(event) => act('settings', { auto_contain_critical: event.target.checked }, 'Containment setting saved.')} />
@@ -244,6 +231,13 @@ export default function LiveAccess({ live, focusedAlert }) {
         <article className="metric" key={label}><div className="metric-top"><h2>{label}</h2><Icon size={16} /></div>
           <strong>{count ?? '—'}</strong></article>)}
     </div>
+    <Canaries state={state} />
+    <Targeted state={state} />
+    {state?.restrictions.filter((id) => !state.alerts.some((item) => item.employee_id === id)).map((id) =>
+      <div className="live-controls" key={id}><strong>{id} · Read-only vault</strong>
+        <button className="secondary-button" disabled={Boolean(busy) || !state.connected}
+          onClick={() => act('restrict/' + id, { enabled: false }, 'Download restriction lifted.')}>
+          Release Download Restriction</button></div>)}
     <section className="panel">
       <div className="panel-heading"><h2>Active Alerts &amp; Containment Queue</h2></div>
       {!state?.alerts.length && <p className="placeholder">No portal alerts yet.</p>}
@@ -256,6 +250,12 @@ export default function LiveAccess({ live, focusedAlert }) {
         {item.containment_error && <p role="alert">{item.containment_error}</p>}
         <Evidence alert={item} />
         <div className="live-actions">
+          {item.employee_id !== 'UNKNOWN' && (state.restrictions.includes(item.employee_id) ||
+            item.severity === 'High' && ['open','escalated'].includes(item.status)) &&
+            <button disabled={Boolean(busy)} className="secondary-button"
+              onClick={() => act('restrict/' + item.employee_id, { alert_id: item.id, enabled: !state.restrictions.includes(item.employee_id) },
+                (result) => result.restricted ? 'Read-only vault mode applied.' : 'Download restriction lifted.')}>
+              {state.restrictions.includes(item.employee_id) ? 'Release Download Restriction' : 'Restrict Downloads (Soft Contain)'}</button>}
           {item.status === 'contained' ? <button className="secondary-button" type="button" disabled={Boolean(busy)}
             onClick={() => act('unlock/' + encodeURIComponent(item.employee_id), {}, 'Account restored. Sign in again.')}>
             <Unlock size={14} /> Unlock Account</button> : item.status !== 'dismissed' && item.employee_id !== 'UNKNOWN' &&
