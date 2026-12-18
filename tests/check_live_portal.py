@@ -98,8 +98,23 @@ def main():
     assert request(PROXY, "/api/auth/session", token=two["token"], expect=423)["locked"] is False
     fresh = request(PROXY, "/api/auth/login", credentials)["token"]
     assert request(PROXY, "/api/auth/session", token=fresh)["active"]
-    request(PROXY, "/api/auth/logout", {}, token=fresh)
     print("Escalation and unlock: fresh login works, revoked tokens remain denied.")
+
+    wrong = {**credentials, "password": credentials["password"] + "-wrong"}
+    for _ in range(2):
+        request(PROXY, "/api/auth/login", wrong, expect=401)
+    brute_lock = request(PROXY, "/api/auth/login", wrong, expect=423)
+    assert request(PROXY, "/api/auth/login", credentials, expect=423)["alert_id"] == brute_lock["alert_id"]
+    assert request(PROXY, "/api/auth/session", token=fresh, expect=423)["alert_id"] == brute_lock["alert_id"]
+    wait_for(lambda state: any(alert["id"] == brute_lock["alert_id"] and alert["status"] == "contained"
+                              for alert in state["alerts"]) and any(
+        event["event_type"] == "brute_force_account_locked" for event in state["events"]))
+    request(FTO, "/api/live/reset", {})
+    assert request(PROXY, "/api/auth/login", credentials, expect=423)["alert_id"] == brute_lock["alert_id"]
+    assert request(FTO, "/api/live/unlock/" + EMPLOYEE, {})["restored"]
+    restored = request(PROXY, "/api/auth/login", credentials)["token"]
+    request(PROXY, "/api/auth/logout", {}, token=restored)
+    print("Three failed sign-ins locked the account and revoked its active session. Only FTO unlock restored sign-in.")
 
     cp1 = request(FTO, "/api/evaluation?dataset=default")
     cp2 = request(FTO, "/api/email/evaluation")

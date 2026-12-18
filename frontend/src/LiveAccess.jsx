@@ -141,7 +141,7 @@ export default function LiveAccess({ live, focusedAlert }) {
         onChange={(event) => act('settings', { auto_contain_critical: event.target.checked }, 'Containment setting saved.')} />
         Auto-Lock Critical Threats</label>
       <button className="secondary-button" type="button" disabled={!state || Boolean(busy)}
-        onClick={() => act('reset', {}, 'Demo reset. FTO locks were released.')}>Reset Demo</button>
+        onClick={() => act('reset', {}, 'Demo reset. Failed sign-in locks still require Unlock Account.')}>Reset Demo</button>
     </div>
     {feedback && <p className="live-feedback" role={error ? 'alert' : 'status'}>{feedback}</p>}
     <div className="metrics">

@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import cors from 'cors';
 import express from 'express';
 import { ANNOUNCEMENTS, DOCUMENTS, EMPLOYEES, MODULES, OVERVIEW_KPIS } from './data.js';
@@ -40,7 +42,27 @@ const sessions = new Map();
 const accountTokens = new Map();
 const revokedTokens = new Map();
 const lockedAccounts = new Map();
+const loginFailures = new Map();
+const loginLockFile = resolve(process.env.PORTAL_LOGIN_LOCK_FILE || './logs/login-locks.json');
+const LOGIN_LOCK_ACTOR = 'Northstar Sign-In Policy';
+const LOGIN_FAILURE_LIMIT = 3;
 const usersById = new Map(Array.from(users.values(), (user) => [user.employee_id, user]));
+try {
+  for (const lock of JSON.parse(readFileSync(loginLockFile, 'utf8'))) {
+    if (usersById.has(lock.employee_id)) lockedAccounts.set(lock.employee_id, lock);
+  }
+} catch (error) {
+  if (error.code !== 'ENOENT') throw error;
+}
+
+function persistLoginLocks(exclude) {
+  const locks = [...lockedAccounts.values()].filter((lock) =>
+    lock.locked_by === LOGIN_LOCK_ACTOR && lock.employee_id !== exclude);
+  mkdirSync(dirname(loginLockFile), { recursive: true });
+  const temporary = loginLockFile + '.tmp';
+  writeFileSync(temporary, JSON.stringify(locks), { mode: 0o600 });
+  renameSync(temporary, loginLockFile);
+}
 const approvedShareRefs = new Set((process.env.PORTAL_APPROVED_SHARE_REFS || '').split(',').map((value) => value.trim()).filter(Boolean));
 
 function sanitizeUser(user) {
@@ -232,9 +254,15 @@ app.post('/api/internal/containment/lock', (req, res) => {
   ) || (session_id != null && typeof session_id !== 'string')) {
     return res.status(400).json({ error: 'A reason, alert, operator and full session revocation are required.' });
   }
+  return res.json({ locked: true, ...lockAccount(user, { session_id, reason, alert_id, locked_by }) });
+});
+
+function lockAccount(user, { session_id, reason, alert_id, locked_by }) {
+  const { employee_id } = user;
   const existing = lockedAccounts.get(employee_id);
-  if (existing) return res.json({ locked: true, ...existing });
-  const lock = { employee_id, locked_at: new Date().toISOString(), reason, alert_id, locked_by };
+  if (existing) return existing;
+  const lock = { employee_id, employee_name: user.display_name, department: user.department,
+    locked_at: new Date().toISOString(), reason, alert_id, locked_by, session_id: session_id || null };
   const tokens = [...(accountTokens.get(employee_id) || [])].filter((key) => {
     if (sessions.get(key).expires > Date.now()) return true;
     removeSession(key, employee_id);
@@ -248,19 +276,22 @@ app.post('/api/internal/containment/lock', (req, res) => {
     revokedTokens.set(token, { ...lock, session: sessions.get(token) });
     removeSession(token, employee_id);
   }
+  if (locked_by === LOGIN_LOCK_ACTOR) persistLoginLocks();
   emitTelemetry({
     user,
     event_type: 'session_terminated_account_locked', action: 'lock', resource: '/security/containment',
     resource_department: user.department, status: 'contained',
     metadata: { ...lock, session_id: session_id || null },
   });
-  return res.json({ locked: true, ...lock });
-});
+  return lock;
+}
 
 app.post('/api/internal/containment/unlock', (req, res) => {
   if (!onlyFields(req.body, ['employee_id'])) return res.status(400).json({ error: 'Invalid unlock fields.' });
   const user = usersById.get(req.body?.employee_id);
   if (!user) return res.status(404).json({ error: 'Unknown employee.' });
+  if (lockedAccounts.get(user.employee_id)?.locked_by === LOGIN_LOCK_ACTOR) persistLoginLocks(user.employee_id);
+  loginFailures.delete(user.employee_id);
   if (lockedAccounts.delete(user.employee_id)) {
     emitTelemetry({
       user, event_type: 'account_unlocked', action: 'unlock', resource: '/security/containment',
@@ -289,6 +320,18 @@ app.post('/api/auth/login', (req, res, next) =>
     expires: Date.now() + SESSION_TTL_MS,
   };
 
+  function blockedLogin(lock) {
+    emitTelemetry({
+      user, session: tempSession, event_type: 'blocked_login_locked_account', action: 'login',
+      resource: '/sso/login', resource_department: user.department, status: 'blocked',
+      metadata: { reason: lock.reason, alert_id: lock.alert_id,
+        ...(lock.locked_by === LOGIN_LOCK_ACTOR ? { vector: 'brute_force_account_locked' } : {}) },
+    });
+    return respondLocked(res, lock);
+  }
+  const startingLock = user && lockedAccounts.get(user.employee_id);
+  if (startingLock) return blockedLogin(startingLock);
+
   emitTelemetry({
     user: user || null,
     session: tempSession,
@@ -307,6 +350,8 @@ app.post('/api/auth/login', (req, res, next) =>
   } catch (error) {
     return next(error);
   }
+  const lock = user && lockedAccounts.get(user.employee_id);
+  if (lock) return blockedLogin(lock);
   if (!correct || !user?.password) {
     emitTelemetry({
       user: user || null,
@@ -322,18 +367,25 @@ app.post('/api/auth/login', (req, res, next) =>
         reason: user ? 'invalid_password' : 'unknown_employee',
       },
     });
+    if (user?.password) {
+      const attempts = (loginFailures.get(user.employee_id) || 0) + 1;
+      loginFailures.set(user.employee_id, attempts);
+      if (attempts >= LOGIN_FAILURE_LIMIT) {
+        const lock = lockAccount(user, {
+          session_id: tempSession.session_id, alert_id: randomUUID(), locked_by: LOGIN_LOCK_ACTOR,
+          reason: 'Three consecutive failed sign-ins. Security Operations must unlock the account.',
+        });
+        emitTelemetry({
+          user, session: tempSession, event_type: 'brute_force_account_locked', action: 'login',
+          resource: '/sso/login', resource_department: user.department, status: 'blocked',
+          metadata: { vector: 'brute_force_account_locked', attempt_count: attempts, alert_id: lock.alert_id },
+        });
+        return respondLocked(res, lock);
+      }
+    }
     return res.status(401).json({ error: 'Invalid corporate email or password.' });
   }
-
-  const lock = user && lockedAccounts.get(user.employee_id);
-  if (lock) {
-    emitTelemetry({
-      user, session: tempSession, event_type: 'blocked_login_locked_account', action: 'login',
-      resource: '/sso/login', resource_department: user.department, status: 'blocked',
-      metadata: { reason: lock.reason, alert_id: lock.alert_id },
-    });
-    return respondLocked(res, lock);
-  }
+  loginFailures.delete(user.employee_id);
 
   const token = randomBytes(32).toString('hex');
   const key = tokenKey(token);

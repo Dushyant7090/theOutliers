@@ -40,7 +40,9 @@ TECHNICAL_VECTORS = {
     "containment_bypass_attempt": (100, "The portal denied a request to its internal containment service.", "T1562"),
     "containment_self_unlock_attempt": (100, "The portal rejected an unauthorized request to unlock an account.", "T1562"),
     "brute_force_or_enumeration": (45, "The request rate exceeded the portal's security threshold.", "T1110"),
+    "brute_force_account_locked": (100, "Northstar locked the account after three consecutive failed sign-ins.", "T1110"),
 }
+LOGIN_LOCK_ACTOR = "Northstar Sign-In Policy"
 
 
 def now():
@@ -163,6 +165,9 @@ class LiveMonitor:
             if kind not in CONTROL_EVENTS and employee != "UNKNOWN" and event["session_id"] != "sess_unauthenticated":
                 state = self.sessions.setdefault(key, {"risk": 0, "context": set(), "rules": {}, "timeline": deque(maxlen=50),
                                                        "alert": None, "closed": False})
+                if kind == "brute_force_account_locked" and employee in self.locked:
+                    state["alert"] = self.locked[employee]["alert_id"]
+                    state["closed"] = True
             was = state["risk"] if state else 0
             forced = False
             if state and not state["closed"]:
@@ -185,7 +190,8 @@ class LiveMonitor:
                     state["closed"] = True
                 if not state["closed"] and kind not in PRE_AUTH and (risk >= 45 or forced):
                     alert = self.update_alert(event, state, item)
-                    if (alert["severity"] == "Critical" and self.auto_contain and employee not in self.locked
+                    if (kind != "brute_force_account_locked" and alert["severity"] == "Critical"
+                            and self.auto_contain and employee not in self.locked
                             and employee not in self.pending and alert["status"] in {"open", "escalated"}):
                         self.pending[employee] = alert["id"]
                         self.executor.submit(self.automatic, employee, alert["id"])
@@ -261,9 +267,11 @@ class LiveMonitor:
 
     def update_alert(self, event, state, item):
         employee = event["employee_id"]
+        if event["event_type"] == "brute_force_account_locked":
+            state["alert"] = event["metadata"].get("alert_id") or state["alert"]
         alert = self.alerts.get(state["alert"])
         if not alert:
-            identifier = str(uuid4())
+            identifier = state["alert"] or str(uuid4())
             state["alert"] = identifier
             alert = self.alerts[identifier] = {
                 "id": identifier, "employee_id": employee, "employee_name": event["employee_name"],
@@ -276,6 +284,36 @@ class LiveMonitor:
         if alert["id"] in self.investigations:
             self.investigations[alert["id"]].update(deepcopy(alert))
         return alert
+
+    def sync_login_locks(self, accounts):
+        """Recover persistent portal locks even if the live event stream was restarted."""
+        with self.lock:
+            for lock in accounts:
+                if lock.get("locked_by") != LOGIN_LOCK_ACTOR:
+                    continue
+                employee, identifier = lock["employee_id"], lock["alert_id"]
+                if self.locked.get(employee, {}).get("alert_id") == identifier:
+                    continue
+                action = dict(lock, action="lock", locked=True, recorded_at=now())
+                self.locked[employee] = action
+                self.actions.append(action)
+                self.alerts.setdefault(identifier, {
+                    "id": identifier, "employee_id": employee,
+                    "employee_name": lock["employee_name"], "department": lock["department"],
+                    "session_id": lock["session_id"], "severity": "Critical", "risk": 100, "context": [],
+                    "rules": [{"id": "brute_force_account_locked", "points": 100, "reason": lock["reason"],
+                               "tags": ["T1110"], "hits": 1, "evidence_ids": []}],
+                    "timeline": [], "created_at": lock["locked_at"], "updated_at": lock["locked_at"],
+                })
+                for key, session in self.sessions.items():
+                    if key[0] == employee:
+                        session["closed"] = True
+                for alert in self.alerts.values():
+                    if alert["employee_id"] == employee and (alert["id"] == identifier or alert["status"] in ACTIVE):
+                        alert.update(status="contained", containment="Locked after failed sign-ins",
+                                     terminated_sessions_count=lock["terminated_sessions_count"])
+                        if alert["id"] in self.investigations:
+                            self.investigations[alert["id"]].update(deepcopy(alert))
 
     def automatic(self, employee, alert_id):
         try:
@@ -344,6 +382,7 @@ class LiveMonitor:
         with self.lock:
             self.locked.pop(employee, None)
             self.pending.pop(employee, None)
+            self.failures.pop(employee, None)
             for alert in self.alerts.values():
                 if alert["employee_id"] == employee and alert["status"] in ACTIVE:
                     alert.update(status="dismissed", containment="Restored", containment_error=None)
@@ -354,7 +393,7 @@ class LiveMonitor:
     def reset(self):
         with self.control_lock:
             with self.lock:
-                employees = list(self.locked)
+                employees = [employee for employee, lock in self.locked.items() if lock.get("locked_by") != LOGIN_LOCK_ACTOR]
                 self.pending.clear()
             for employee in employees:
                 self.restore(employee)
@@ -366,6 +405,7 @@ class LiveMonitor:
                 self.alerts.clear()
                 self.investigations.clear()
                 self.actions.clear()
+                self.locked.clear()
                 self.failures.clear()
                 self.total = 0
 
@@ -420,7 +460,10 @@ def register_live(app, directory_paths, portal=None):
     @api.get("/api/live/state")
     def state():
         try:
-            connected = isinstance(monitor.portal.call("status").get("active_sessions"), list)
+            with monitor.control_lock:
+                status = monitor.portal.call("status")
+                connected = isinstance(status.get("active_sessions"), list)
+                monitor.sync_login_locks(status.get("locked_accounts", []))
         except PortalUnavailable:
             connected = False
         return jsonify(monitor.snapshot(connected))
@@ -444,6 +487,8 @@ def register_live(app, directory_paths, portal=None):
     @api.post("/api/live/unlock/<employee>")
     def unlock(employee):
         with monitor.control_lock:
+            if employee not in monitor.locked:
+                monitor.sync_login_locks(monitor.portal.call("status").get("locked_accounts", []))
             with monitor.lock:
                 if employee not in monitor.locked:
                     return jsonify(error="No FTO lock to restore for this account."), 404

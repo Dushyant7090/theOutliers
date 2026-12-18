@@ -11,3 +11,4 @@ data/*
 !data/sample/raw/
 !data/sample/evaluation/
 *.log
+corporate-portal/backend/logs/login-locks.json*
