@@ -373,7 +373,13 @@ app.use('/api', requireAuth, (req, res, next) =>
 app.use(['/api/admin', '/api/iam', '/api/users', '/api/telemetry'], requireAdmin);
 app.get('/api/auth/session', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ active: true, employee_id: req.portalUser.employee_id, session_id: req.portalSession.session_id });
+  res.json({
+    active: true,
+    employee_id: req.portalUser.employee_id,
+    session_id: req.portalSession.session_id,
+    user: sanitizeUser(req.portalUser),
+    session: publicSession(req.portalSession),
+  });
 });
 
 app.post('/api/auth/logout', (req, res) => {

@@ -18,10 +18,32 @@ const NAV_ITEMS = [
   { id: 'admin', label: 'Admin & IAM Console', icon: Shield, badge: 'ADMIN ONLY' },
 ];
 
+const SESSION_KEY = 'northstar-session';
+
+function readSessionToken() {
+  try {
+    return sessionStorage.getItem(SESSION_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveSessionToken(token) {
+  try {
+    if (token) sessionStorage.setItem(SESSION_KEY, token);
+    else sessionStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Sign-in still works in memory if the browser disables storage.
+  }
+}
+
 export default function App() {
   const [auth, setAuth] = useState(null);
   const [lockout, setLockout] = useState(null);
   const revokedToken = useRef(null);
+  const [restoring, setRestoring] = useState(() => Boolean(readSessionToken()));
+  const [restoreError, setRestoreError] = useState('');
+  const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [activeModule, setActiveModule] = useState('overview');
   const [overviewData, setOverviewData] = useState(null);
   const [moduleData, setModuleData] = useState(null);
@@ -31,6 +53,40 @@ export default function App() {
   const [shareDoc, setShareDoc] = useState(null);
   const [toast, setToast] = useState('');
   const [search, setSearch] = useState('');
+
+  useEffect(() => {
+    const token = readSessionToken();
+    if (!token) {
+      setRestoring(false);
+      return;
+    }
+    const request = new AbortController();
+    setRestoring(true);
+    setRestoreError('');
+    async function restore() {
+      try {
+        const { user, session } = await portalFetch('/api/auth/session', {
+          token, notifyLocked: false, signal: AbortSignal.any([request.signal, AbortSignal.timeout(5000)]),
+        });
+        if (!request.signal.aborted) setAuth({ token, user, session });
+      } catch (error) {
+        if (request.signal.aborted) return;
+        if (error.status === 423 && error.payload?.error === 'ACCOUNT_LOCKED' && error.payload.locked !== false) {
+          revokedToken.current = token;
+          setLockout(error.payload);
+        } else if (error.status === 401 || (error.status === 423 && error.payload?.locked === false)) {
+          saveSessionToken(null);
+        } else {
+          setRestoreError('Could not verify your session. Try again.');
+        }
+      } finally {
+        if (!request.signal.aborted) setRestoring(false);
+      }
+    }
+    restore();
+    return () => request.abort();
+  }, [restoreAttempt]);
+
   function showNotice(msg) {
     setToast(msg);
     setTimeout(() => setToast((cur) => (cur === msg ? '' : cur)), 4000);
@@ -90,13 +146,23 @@ export default function App() {
     };
     window.addEventListener('portal-account-locked', onLocked);
     let inFlight = false;
+    const polling = new AbortController();
     async function check() {
       if (!auth?.token || inFlight) return;
       inFlight = true;
       try {
-        await portalFetch('/api/auth/session', { token: auth.token, signal: AbortSignal.timeout(1400) });
+        await portalFetch('/api/auth/session', {
+          token: auth.token, signal: AbortSignal.any([polling.signal, AbortSignal.timeout(1400)]),
+        });
       } catch (error) {
-        if (error.status === 401) setAuth(null);
+        if (!polling.signal.aborted && error.status === 401) {
+          saveSessionToken(null);
+          setAuth(null);
+          setOverviewData(null);
+          setModuleData(null);
+          setPreviewDoc(null);
+          setShareDoc(null);
+        }
       } finally {
         inFlight = false;
       }
@@ -105,16 +171,19 @@ export default function App() {
     check();
     return () => {
       clearInterval(timer);
+      polling.abort();
       channel?.close();
       window.removeEventListener('portal-account-locked', onLocked);
     };
   }, [auth]);
 
   async function handleLogin(loginResult) {
+    saveSessionToken(loginResult.token);
     setAuth(loginResult);
   }
 
   async function handleLogout() {
+    saveSessionToken(null);
     if (auth?.token) {
       await portalFetch('/api/auth/logout', { method: 'POST', token: auth.token }).catch(() => {});
     }
@@ -181,8 +250,18 @@ export default function App() {
               }
             }
             revokedToken.current = null;
+            saveSessionToken(null);
             setLockout(null);
           }}>Return to sign-in after access is restored</button>
+      </section>
+    </main>;
+  }
+  if (restoring || restoreError) {
+    return <main className="min-h-screen grid place-items-center bg-slate-50 p-6">
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
+        <p role="status">{restoring ? 'Verifying your session…' : restoreError}</p>
+        {restoreError && <button type="button" className="mt-3 rounded-lg border px-3 py-2"
+          onClick={() => setRestoreAttempt((attempt) => attempt + 1)}>Try again</button>}
       </section>
     </main>;
   }
