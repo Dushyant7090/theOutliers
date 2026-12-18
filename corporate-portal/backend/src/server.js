@@ -76,6 +76,7 @@ function publicSession({ session_id, context }) {
 
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 const limitLogin = rateLimiter(15, 60_000);
+const limitUnknownEmail = rateLimiter(LOGIN_FAILURE_LIMIT - 1, 5 * 60_000);
 const limitApi = rateLimiter(150, 30_000);
 const limitUnattributed = rateLimiter(12, 60_000);
 
@@ -367,6 +368,19 @@ app.post('/api/auth/login', (req, res, next) =>
         reason: user ? 'invalid_password' : 'unknown_employee',
       },
     });
+    if (!user) {
+      const limit = limitUnknownEmail(email);
+      if (limit.first) {
+        emitTelemetry({
+          session: tempSession, event_type: 'brute_force_unknown_email', action: 'login',
+          resource: '/sso/login', status: 'blocked',
+          metadata: { vector: 'brute_force_unknown_email', attempted_email: email, attempt_count: LOGIN_FAILURE_LIMIT },
+        });
+      }
+      if (limit.limited) {
+        return res.set('Retry-After', String(limit.retry)).status(429).json({ error: 'Too many sign-in attempts.' });
+      }
+    }
     if (user?.password) {
       const attempts = (loginFailures.get(user.employee_id) || 0) + 1;
       loginFailures.set(user.employee_id, attempts);

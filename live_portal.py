@@ -41,6 +41,7 @@ TECHNICAL_VECTORS = {
     "containment_self_unlock_attempt": (100, "The portal rejected an unauthorized request to unlock an account.", "T1562"),
     "brute_force_or_enumeration": (45, "The request rate exceeded the portal's security threshold.", "T1110"),
     "brute_force_account_locked": (100, "Northstar locked the account after three consecutive failed sign-ins.", "T1110"),
+    "brute_force_unknown_email": (100, "Northstar blocked repeated sign-in attempts for an email outside the employee directory.", "T1110"),
 }
 LOGIN_LOCK_ACTOR = "Northstar Sign-In Policy"
 

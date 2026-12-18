@@ -66,7 +66,8 @@ function EventTable({ rows }) {
       .map((header) => <th key={header} scope="col">{header}</th>)}</tr></thead>
     <tbody>{rows.map((event) => <tr key={event.event_id}>
       <td>{localTime.format(new Date(event.observed_at))}</td>
-      <td>{event.employee_name}<small>{event.employee_id}</small></td>
+      <td>{event.employee_name}<small>{event.employee_id === 'UNKNOWN' && event.metadata?.attempted_email
+        ? event.metadata.attempted_email : event.employee_id}</small></td>
       <td>{human(event.event_type)}{event.technical_violation && <small title={event.technical_violation.reason}>
         {human(event.technical_violation.vector)} · {event.technical_violation.tag}</small>}</td>
       <td>{event.resource}</td>

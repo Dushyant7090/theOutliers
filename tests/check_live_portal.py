@@ -116,6 +116,18 @@ def main():
     request(PROXY, "/api/auth/logout", {}, token=restored)
     print("Three failed sign-ins locked the account and revoked its active session. Only FTO unlock restored sign-in.")
 
+    for address, expected in (("unknown@example.test", 401), (" UNKNOWN@example.test ", 401),
+                              ("unknown@example.test", 429), ("unknown@example.test", 429)):
+        rejected = request(PROXY, "/api/auth/login", {**credentials, "email": address}, expect=expected)
+        assert "token" not in rejected
+    unknown_state = wait_for(lambda state: any(event["event_type"] == "brute_force_unknown_email"
+                                              for event in state["events"]))
+    unknown_event, = [event for event in unknown_state["events"] if event["event_type"] == "brute_force_unknown_email"]
+    assert unknown_event["employee_id"] == "UNKNOWN" and unknown_event["severity"] == "Critical"
+    assert unknown_event["metadata"]["attempted_email"] == "unknown@example.test"
+    assert unknown_state["counts"]["locked"] == 0
+    print("Unknown emails cannot sign in. Repeated attempts produced one Critical event without locking an employee.")
+
     cp1 = request(FTO, "/api/evaluation?dataset=default")
     cp2 = request(FTO, "/api/email/evaluation")
     assert [cp1[key] for key in ("tp", "fp", "fn", "f1")] == [25, 0, 0, 1.0]
